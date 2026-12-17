@@ -14,11 +14,12 @@
     if (!r.ok) throw fail("failed");
     const out = await r.json();
     if (opts.onText) try { opts.onText({text: out.text}); } catch {}
-    return {text: out.text, sources: out.sources || []};
+    return {text: out.text, sources: out.sources || [], truncated: out.truncated === true};
   }
   const sample = (prompt, opts) => ask(prompt, opts);
   sample.json = async (prompt, opts = {}) => {
-    const {text} = await ask(prompt + "\n\nReply with valid JSON only, no prose and no code fences.", opts);
+    const {text, truncated} = await ask(prompt + "\n\nReply with valid JSON only, no prose and no code fences.", opts);
+    if (truncated) throw fail("truncated");
     const m = String(text).match(/[\[{][\s\S]*[\]}]/);
     if (!m) throw fail("bad_json");
     return JSON.parse(m[0]);

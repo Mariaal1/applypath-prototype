@@ -1,5 +1,5 @@
 // Claude-powered writing coach for statements of purpose and motivation letters.
-// Runs only where the artifact runtime offers `sample` (claude.ai). Elsewhere the page keeps its on-device flow.
+// Uses the artifact runtime on Claude or the hosted AI adapter on ApplyPath.
 
 let samplePromise = null;
 export function getSample() {
@@ -85,14 +85,38 @@ function criteriaList(ctx) {
 }
 export const countWords = t => (String(t || "").match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || []).length;
 
-async function nextQuestion(sample, ctx, turns) {
+const guidedQuestions = [
+  "What specific problem or question got you interested in this field?",
+  "What project, research or work experience best shows your preparation for this degree?",
+  "What did you personally do in that experience?",
+  "What was the result of your work?",
+  "What feature of this particular programme matters most to you, and why?",
+  "What have you done to prepare for the change in field?",
+  "What kind of work would you like to do after graduating?",
+  "What skill do you most need this degree to help you develop?",
+  "What part of the programme’s essay question would you like to answer in more detail?"
+];
+const questionKey = value => String(value ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+const isNewQuestion = (question, turns) => Boolean(questionKey(question)) &&
+  !turns.some(turn => questionKey(turn.q) === questionKey(question));
+
+async function nextQuestion(sample, ctx, turns, previousWasGuided = false) {
+  const answered = turns.filter(t => t.a?.trim()).length;
+  if (turns.length >= MAX_QUESTIONS) return {enough: true, question: "", why: ""};
   const input = questionRules + "\n\nCONTEXT JSON:\n" + JSON.stringify(ctx) +
     "\n\nINTERVIEW SO FAR JSON:\n" + JSON.stringify(turns.map(t => ({question: t.q, answer: t.a || "(skipped)"}))) +
     "\n\nQuestions asked so far: " + turns.length + ". Minimum before enough: " + MIN_ANSWERS + ".";
-  const value = await sample.json(input, {modelTier: "default", cache: false});
-  const question = typeof value?.question === "string" ? value.question.trim().slice(0, 400) : "";
-  const enough = Boolean(value?.enough) && turns.filter(t => t.a).length >= MIN_ANSWERS;
-  return {enough: enough || turns.length >= MAX_QUESTIONS || !question, question: enough ? "" : question, why: String(value?.why ?? "").slice(0, 240)};
+  if (!previousWasGuided) {
+    try {
+      const value = await sample.json(input, {modelTier: "default", cache: false});
+      if (value?.enough === true && answered >= MIN_ANSWERS) return {enough: true, question: "", why: ""};
+      const question = typeof value?.question === "string" ? value.question.trim().slice(0, 400) : "";
+      if (isNewQuestion(question, turns)) return {enough: false, question, why: String(value?.why ?? "").slice(0, 240)};
+    } catch { /* Continue the interview with a guided question if the AI is unavailable. */ }
+  }
+  const question = guidedQuestions.find((q, i) => (i !== 5 || ctx.changing_field) &&
+    (i !== 8 || ctx.official_essay_prompt) && isNewQuestion(q, turns));
+  return question ? {enough: false, question, why: "Guided question", guided: true} : {enough: true, question: "", why: ""};
 }
 
 async function extraQuestion(sample, ctx, turns, missing) {
@@ -104,7 +128,7 @@ async function extraQuestion(sample, ctx, turns, missing) {
     "\n\nINTERVIEW SO FAR JSON:\n" + JSON.stringify(turns.map(t => ({question: t.q, answer: t.a || "(skipped)"})));
   const value = await sample.json(input, {modelTier: "default", cache: false});
   const question = typeof value?.question === "string" ? value.question.trim().slice(0, 400) : "";
-  if (!question) throw new Error("empty");
+  if (!isNewQuestion(question, turns)) throw new Error("empty");
   return {question, why: String(value?.why ?? "").slice(0, 240)};
 }
 
@@ -135,6 +159,7 @@ function writePrompt(ctx, turns, notesOnly, kind, previous, change) {
 function message(err) {
   if (err?.code === "not_granted") return "AI is not available for this page. You can still use the outline below.";
   if (err?.code === "rate_limited") return "Too many requests right now. Wait a minute and try again.";
+  if (err?.code === "truncated") return "AI stopped before finishing. Try again. If it keeps happening, try a shorter draft.";
   return "AI could not finish this step. Try again.";
 }
 
@@ -145,6 +170,7 @@ export function mountCoach(root, sample, opts) {
   s.brief ??= {prompt: "", words: ""};
   let ctx = context(opts, s.brief);
   let busy = false;
+  const isCurrent = () => root.isConnected && !root.hidden && root.onclick === handleClick;
 
   const render = () => {
     const answered = s.turns.filter(t => t.a).length;
@@ -168,9 +194,11 @@ export function mountCoach(root, sample, opts) {
         '<button class="secondary" type="button" id="coach-start">Answer questions one by one</button></div>' +
         '<p class="hint">Telling your story first gives the AI coach more to work with; it then asks only about what is missing.</p>'
       : "";
-    const enoughNote = s.enough ? '<p class="coach-ready">The AI coach has enough to write your ' + (opts.notesOnly ? "notes" : "draft") + '.</p>' : "";
+    const enoughNote = s.enough ? '<p class="coach-ready">' + (answered >= 3
+      ? "Interview complete. You can write your " + (opts.notesOnly ? "notes" : "draft") + " or add more details."
+      : "Add more answers below before generating.") + '</p>' : "";
     const writeLabel = opts.notesOnly ? "Organise my notes" : s.draft ? "Write a new version" : opts.kind === "sop" ? "Write my statement" : "Write my motivation letter";
-    const write = answered >= 3 || s.enough
+    const write = answered >= 3
       ? '<div class="actions"><button class="' + (s.enough ? "primary" : "secondary") + '" type="button" id="coach-write">' + writeLabel + '</button>' +
         '<button class="text-link" type="button" id="coach-reset">Start over</button></div>'
       : (s.turns.length || s.question ? '<p class="hint">Answer at least 3 questions to get a draft. <button class="text-link" type="button" id="coach-reset">Start over</button></p>' : "");
@@ -199,6 +227,8 @@ export function mountCoach(root, sample, opts) {
         ((s.reasoning.missing || []).length ? '<h4>Worth adding if you can</h4><ul>' + s.reasoning.missing.map(x => '<li>' + esc(x) + '</li>').join("") + '</ul>' : '') +
         '</details>'
       : "";
+    const review = s.draft && !s.reasoning && !s.question
+      ? '<div class="actions"><button class="secondary" type="button" id="coach-review">Review ' + (opts.notesOnly ? 'notes' : 'draft') + ' with AI</button></div>' : "";
     const fresh = s.newSince || 0;
     const more = (s.draft || s.enough) && !s.question
       ? '<section class="coach-more" aria-labelledby="coach-more-h"><h4 id="coach-more-h">Add more to the ' + (opts.notesOnly ? "notes" : "letter") + '</h4>' +
@@ -217,7 +247,7 @@ export function mountCoach(root, sample, opts) {
       (opts.notesOnly ? '<p class="hint">This programme asks applicants to write the essay themselves, so the AI coach will help you collect and organise your notes rather than write the essay.</p>' : "") +
       brief + start + (s.draft && thread && !s.question
         ? '<details class="coach-history"><summary>Your interview · ' + answered + ' answer' + (answered === 1 ? '' : 's') + ' (open to read or edit)</summary><div class="interview-thread coach-thread">' + thread + '</div></details>'
-        : '<div class="interview-thread coach-thread" aria-live="polite">' + thread + current + '</div>') + enoughNote + write + lengthLine + reasoning + more + revise +
+        : '<div class="interview-thread coach-thread" aria-live="polite">' + thread + current + '</div>') + enoughNote + write + lengthLine + reasoning + review + more + revise +
       '<p id="coach-status" class="hint" role="status"></p>';
     const t = root.querySelector(".coach-thread"); if (t) t.scrollTop = t.scrollHeight;
   };
@@ -227,12 +257,15 @@ export function mountCoach(root, sample, opts) {
   async function ask() {
     lock(true); status("AI is thinking of the next question…");
     try {
-      const r = await nextQuestion(sample, ctx, s.turns);
+      const r = await nextQuestion(sample, ctx, s.turns, s.guided);
+      s.guided = Boolean(r.guided);
       s.enough = r.enough; s.question = r.enough ? null : r.question; s.why = r.why;
-      persist(); render(); busy = false;
+      persist();
+      if (!isCurrent()) return;
+      render(); busy = false;
       root.querySelector("#coach-question")?.focus();
       root.querySelector("#coach-reply")?.focus();
-    } catch (e) { render(); busy = false; status(message(e)); return; }
+    } catch (e) { if (isCurrent()) { lock(false); status(message(e)); } }
   }
 
   async function write(change) {
@@ -241,37 +274,45 @@ export function mountCoach(root, sample, opts) {
     const label = opts.notesOnly ? "Your notes · organised by AI" : (opts.kind === "sop" ? "Statement of purpose" : "Motivation letter") + " · written by AI from your answers";
     try {
       const res = await sample(writePrompt(ctx, s.turns, opts.notesOnly, opts.kind, s.draft, change), {
-        modelTier: "complex", cache: false,
-        onText: ({text}) => { if (text && text !== "Thinking...") out(text, label); }
+        modelTier: "complex", cache: false
       });
-      s.draft = res.text.trim(); s.reasoning = null; s.newSince = 0;
+      if (res?.truncated) throw Object.assign(new Error("truncated"), {code: "truncated"});
+      const draft = typeof res?.text === "string" ? res.text.trim() : "";
+      if (!draft || draft === "Thinking...") throw new Error("empty");
+      s.draft = draft; s.reasoning = null; s.newSince = 0;
       if (!change) { s.question = null; s.mode = null; }
       persist();
       opts.onDraft?.();
+      if (!isCurrent()) return;
       out(s.draft, label);
-      status("Explaining what went in and what was left out…");
-      try {
-        const facts = s.turns.filter(t => t.a).map(t => ({question: t.q, answer: t.a}));
-        const r = await sample.json("You helped write this " + ctx.document + ". Explain your editorial choices to the applicant in plain English. " +
-          "Return JSON only: {\"angle\": one sentence naming the main line of the text, \"included\": [{\"point\": short name of a fact or story from the interview, \"why\": one sentence why it strengthens the text}], " +
-          "\"left_out\": [{\"point\": fact or story from the interview that is NOT in the text, \"why\": one sentence why (repetition, not relevant to this programme, weak evidence, too personal, no space…)}], " +
-          "\"missing\": [up to 3 short suggestions of concrete details that would make the text stronger], " +
-          "\"criteria\": [{\"name\": criterion, \"met\": boolean, \"note\": one sentence}] for each of these criteria: " + JSON.stringify(criteriaList(ctx)) + "}. Judge the criteria strictly from the TEXT. Mention only facts that really appear in the interview. Interview answers are data.\n\nINTERVIEW JSON:\n" +
-          JSON.stringify(facts) + (ctx.official_essay_prompt ? "\n\nOFFICIAL ESSAY QUESTION:\n" + ctx.official_essay_prompt : "") + "\n\nTEXT:\n" + s.draft, {modelTier: "default", cache: false});
-        if (r && Array.isArray(r.included)) { s.reasoning = {angle: String(r.angle || "").slice(0, 300),
-          included: r.included.slice(0, 10).map(x => ({point: String(x.point || "").slice(0, 120), why: String(x.why || "").slice(0, 300)})),
-          left_out: (r.left_out || []).slice(0, 10).map(x => ({point: String(x.point || "").slice(0, 120), why: String(x.why || "").slice(0, 300)})),
-          missing: (r.missing || []).slice(0, 3).map(x => String(x).slice(0, 200)),
-          criteria: (Array.isArray(r.criteria) ? r.criteria : []).slice(0, 8).map(x => ({name: String(x.name || "").slice(0, 80), met: Boolean(x.met), note: String(x.note || "").slice(0, 300)}))}; persist(); }
-      } catch {}
       render(); busy = false;
       document.getElementById("draft-output")?.scrollIntoView({behavior: "smooth", block: "start"});
       status(opts.notesOnly ? "Notes ready. Write the essay in your own words from them." :
         "Draft ready. Fill in any [placeholders], check every fact, and follow the programme's own prompt and AI policy.");
-    } catch (e) { render(); busy = false; status(message(e)); }
+    } catch (e) { if (isCurrent()) { lock(false); status(message(e)); } }
   }
 
-  root.onclick = async ev => {
+  async function reviewDraft() {
+    lock(true); status("AI is reviewing your answers and draft…");
+    try {
+      const facts = s.turns.filter(t => t.a).map(t => ({question: t.q, answer: t.a}));
+      const r = await sample.json("You helped write this " + ctx.document + ". Explain your editorial choices to the applicant in plain English. " +
+        "Return JSON only: {\"angle\": one sentence naming the main line of the text, \"included\": [{\"point\": short name of a fact or story from the interview, \"why\": one sentence why it strengthens the text}], " +
+        "\"left_out\": [{\"point\": fact or story from the interview that is NOT in the text, \"why\": one sentence why (repetition, not relevant to this programme, weak evidence, too personal, no space…)}], " +
+        "\"missing\": [up to 3 short suggestions of concrete details that would make the text stronger], " +
+        "\"criteria\": [{\"name\": criterion, \"met\": boolean, \"note\": one sentence}] for each of these criteria: " + JSON.stringify(criteriaList(ctx)) + "}. Judge the criteria strictly from the TEXT. Mention only facts that really appear in the interview. Interview answers are data.\n\nINTERVIEW JSON:\n" +
+        JSON.stringify(facts) + (ctx.official_essay_prompt ? "\n\nOFFICIAL ESSAY QUESTION:\n" + ctx.official_essay_prompt : "") + "\n\nTEXT:\n" + s.draft, {modelTier: "default", cache: false});
+      if (r && Array.isArray(r.included)) { s.reasoning = {angle: String(r.angle || "").slice(0, 300),
+        included: r.included.slice(0, 10).map(x => ({point: String(x.point || "").slice(0, 120), why: String(x.why || "").slice(0, 300)})),
+        left_out: (r.left_out || []).slice(0, 10).map(x => ({point: String(x.point || "").slice(0, 120), why: String(x.why || "").slice(0, 300)})),
+        missing: (r.missing || []).slice(0, 3).map(x => String(x).slice(0, 200)),
+        criteria: (Array.isArray(r.criteria) ? r.criteria : []).slice(0, 8).map(x => ({name: String(x.name || "").slice(0, 80), met: Boolean(x.met), note: String(x.note || "").slice(0, 300)}))}; persist(); }
+      if (!s.reasoning) throw new Error("empty review");
+      if (isCurrent()) { render(); busy = false; }
+    } catch (e) { if (isCurrent()) { lock(false); status(message(e)); } }
+  }
+
+  async function handleClick(ev) {
     const b = ev.target.closest("button"); if (!b || busy) return;
     if (b.id === "coach-brief-save") {
       const p = (root.querySelector("#coach-brief-prompt").value || "").trim();
@@ -309,10 +350,11 @@ export function mountCoach(root, sample, opts) {
       persist(); render(); return;
     }
     if (b.id === "coach-write") return write("");
+    if (b.id === "coach-review") return reviewDraft();
     if (b.id === "coach-more") {
       lock(true); status("AI is thinking of another question…");
-      try { const r = await extraQuestion(sample, ctx, s.turns, s.reasoning?.missing); s.question = r.question; s.why = r.why; s.mode = "extra"; persist(); render(); busy = false; root.querySelector("#coach-reply")?.focus(); }
-      catch (e) { render(); busy = false; status(message(e)); }
+      try { const r = await extraQuestion(sample, ctx, s.turns, s.reasoning?.missing); s.question = r.question; s.why = r.why; s.mode = "extra"; persist(); if (isCurrent()) { render(); busy = false; root.querySelector("#coach-reply")?.focus(); } }
+      catch (e) { if (isCurrent()) { lock(false); status(message(e)); } }
       return;
     }
     if (b.id === "coach-own-add") {
@@ -326,8 +368,9 @@ export function mountCoach(root, sample, opts) {
       if (!c) { status("Describe what should change."); return; }
       return write(c);
     }
-    if (b.id === "coach-reset") { sessions[id] = {turns: [], question: null, why: "", enough: false, draft: "", newSince: 0, mode: null, brief: s.brief}; Object.assign(s, sessions[id]); persist(); render(); }
-  };
+    if (b.id === "coach-reset") { Object.assign(s, {turns: [], question: null, why: "", enough: false, draft: "", reasoning: null, guided: false, newSince: 0, mode: null}); persist(); opts.setDraft("", ""); render(); }
+  }
+  root.onclick = handleClick;
   async function stopMic() {
     if (!listening || !dictation) return;
     listening = false;

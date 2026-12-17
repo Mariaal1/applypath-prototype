@@ -35,7 +35,7 @@ async function askGateway(prompt, tier, token) {
   if (!r.ok) throw Object.assign(new Error("upstream"), {status: r.status, type: data?.error?.type || data?.error?.code || "gateway"});
   const text = String(data.choices?.[0]?.message?.content || "").trim();
   if (!text) throw Object.assign(new Error("empty"), {status: 502, type: data.choices?.[0]?.finish_reason || "empty"});
-  return {text, sources: []};
+  return {text, sources: [], truncated: data.choices?.[0]?.finish_reason === "length"};
 }
 
 // The gateway only works once the Vercel team has AI Gateway credit, so check it with a tiny call and remember the answer for 10 minutes.
@@ -63,7 +63,7 @@ async function askClaude(prompt, tier, webSearch) {
   const text = blocks.filter(b => b.type === "text").map(b => b.text).join("").trim();
   const sources = [];
   for (const b of blocks) for (const c of b.citations || []) if (c.url && !sources.some(s => s.url === c.url)) sources.push({url: c.url, title: c.title || c.url});
-  return {text, sources};
+  return {text, sources, truncated: data.stop_reason === "max_tokens"};
 }
 
 // Thinking tokens count towards maxOutputTokens, so the limits leave room for a full statement after the model has reasoned.
@@ -74,7 +74,7 @@ async function geminiCall(model, prompt, tier, webSearch, withThinking, share = 
   const payload = {contents: [{role: "user", parts: [{text: prompt}]}], generationConfig};
   if (webSearch) payload.tools = [{google_search: {}}];
   // Each attempt has its own time limit so a hanging model leaves time for the fallback within the function's limit (180 s in vercel.json).
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), (tier === "complex" ? 100000 : 30000) * share);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), (tier === "complex" ? 80000 : 25000) * share);
   try {
     const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
       method: "POST", signal: ctl.signal,
