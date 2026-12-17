@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f4f6f1">
   <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
   <title>ApplyPath · Graduate admissions planner</title>
-  <link rel="stylesheet" href="./style.css?v=p25">
+  <link rel="stylesheet" href="./style.css?v=p27">
   <script src="./claude-shim.js?v=p17"></script>
-  <script type="module" src="./app.mjs?v=p26"></script>
+  <script type="module" src="./app.mjs?v=p27"></script>
 </head>
 <body>
   <header class="mast">
@@ -42,37 +42,13 @@
       <section id="profile" class="view" aria-labelledby="profile-title">
         <div class="intro">
           <h1 id="profile-title" tabindex="-1">Your application profile</h1>
-          <p id="profile-intro">One page. Fill everything now or only part of it — it saves as you go. Your answers set the matches, chances and filters.</p>
+          <p id="profile-intro">Save your education, experience and test results here. You can come back and update them any time.</p>
         </div>
         <form id="profile-form" class="surface profile-one">
           <p class="hint profile-save-note" id="profile-storage-note" role="status">Everything you enter is saved in this browser as you type. Fill what you know now and come back later.</p>
-          <section class="profile-block" aria-labelledby="pb-study">
-            <h2 id="pb-study" tabindex="-1">1. What you want — subject and countries</h2>
-            <div class="row">
-              <label>Subject focus<select name="track"><option value="explore">I’m still exploring</option></select></label>
-              <label>Entry year<select name="year"><option value="2027">2027</option><option value="2028">2028</option></select></label>
-            </div>
-            <label>Describe what you want to study <small>optional, English or Russian</small>
-              <input type="text" name="interest" maxlength="220" placeholder="For example, quantitative finance and risk">
-            </label>
-            <div class="field">
-              <span class="field-label" id="countries-label">Countries <small>choose as many as you like; none = all</small></span>
-              <div class="multi" id="country-multi">
-                <button type="button" class="multi-toggle" id="country-toggle" aria-haspopup="true" aria-expanded="false" aria-labelledby="countries-label country-toggle"><span id="country-summary">All destinations</span><span aria-hidden="true">▾</span></button>
-                <div class="multi-panel" id="country-panel" hidden>
-                  <label class="any-country"><input type="checkbox" name="countryAny" value="1" id="country-any"> <span><strong>Anywhere</strong> — location doesn’t matter, cost and fit do</span></label>
-                  <div class="regions" id="country-regions"></div>
-                  <input type="search" id="country-search" placeholder="Search countries" aria-label="Search countries">
-                  <div id="profile-countries" class="multi-list" role="group" aria-labelledby="countries-label"></div>
-                  <div class="multi-foot"><button type="button" class="text-link" id="country-clear">Clear</button><button type="button" class="secondary" id="country-done">Done</button></div>
-                </div>
-              </div>
-              <div id="country-chips" class="chips" aria-live="polite"></div>
-            </div>
-          </section>
           <section class="profile-block" aria-labelledby="pb-grades">
-            <h2 id="pb-grades">2. Your background — what you already have</h2>
-            <p class="hint">This can differ from what you want to study. Changing field is fine: ApplyPath shows which programmes accept it and what courses to show.</p>
+            <h2 id="pb-grades">Education and experience</h2>
+            <p class="hint">Tell us what you’ve studied and the experience you already have.</p>
             <div class="row">
               <label>What you studied (field)<select name="background"><option value="">Not specified</option><option value="quant">Mathematics, statistics, CS or data science</option><option value="econ">Economics or finance</option><option value="business">Business or management</option><option value="engineering">Engineering or physics</option><option value="science">Natural sciences</option><option value="social">Social sciences or humanities</option><option value="law">Law</option><option value="other">Other</option></select></label>
               <label>Your degree title <small>optional</small><input type="text" name="degreeTitle" maxlength="120" placeholder="e.g. BSc Data Science and Business Analytics"></label>
@@ -83,10 +59,9 @@
               <label>If you don’t know your GPA<select name="grades"><option value="">Not specified</option><option value="top">Top of the class (top 5–10%)</option><option value="strong">Strong (mostly excellent)</option><option value="good">Good (mostly good)</option><option value="average">Average or below</option></select></label>
               <label>Work or internship experience<select name="workYears"><option value="0">None yet</option><option value="0.5">Internships only</option><option value="1">About 1 year</option><option value="2">2 years or more</option></select></label>
             </div>
-            <p class="switch-note" id="switch-note" hidden></p>
           </section>
           <section class="profile-block" aria-labelledby="pb-tests">
-            <h2 id="pb-tests">3. Tests</h2>
+            <h2 id="pb-tests">Test results and plans</h2>
             <div class="row">
               <label>GRE / GMAT<select name="test"><option value="maybe">Not decided yet</option><option value="valid">I have a score</option><option value="plan">I will take it</option><option value="no">Definitely not taking it</option></select></label>
               <label>GRE or GMAT score <small>if you have one</small><input type="text" name="greScore" maxlength="12" inputmode="numeric" placeholder="e.g. 325 or 655"></label>
@@ -98,28 +73,20 @@
               <label>IELTS overall <small>or TOEFL converted</small><input type="number" name="ieltsScore" min="0" max="9" step="0.5" inputmode="decimal" placeholder="e.g. 6.5"></label>
             </div>
           </section>
-          <section class="profile-block" aria-labelledby="pb-level">
-            <h2 id="pb-level">4. Level and budget</h2>
-            <div class="row">
-              <label>Ranking to use<select name="rankSource"><option value="qs">QS World University Rankings 2027</option><option value="ft">FT Masters in Finance 2026</option><option value="either">Either ranking</option></select></label>
-              <label>How top should it be?<select name="rankMax"><option value="any">Any level</option><option value="10">Top 10</option><option value="25">Top 25</option><option value="50">Top 50</option><option value="100">Top 100</option></select></label>
-            </div>
-            <div class="row">
-              <label>Tuition budget<select name="budget"><option value="any">No fixed limit</option><option value="free">Free only — tuition-free or full scholarship</option><option value="5000">Up to €5,000 a year</option><option value="10000">Up to €10,000 a year</option><option value="20000">Up to €20,000 a year</option><option value="35000">Up to €35,000 a year</option><option value="50000">Up to €50,000 a year</option><option value="70000">Up to €70,000 a year</option></select></label>
-              <label>How you’ll pay<select name="funding"><option value="">Myself or with family help</option><option value="partial">I need a partial scholarship</option><option value="full">Only with a full scholarship (tuition + living)</option><option value="loan">Education loan</option><option value="sponsor">Employer or sponsor</option></select></label>
-            </div>
+          <section class="profile-block" aria-labelledby="pb-residence">
+            <h2 id="pb-residence">Country of residence</h2>
             <div class="row">
               <label>Where do you live now?<select name="residence"><option value="RU">In Russia</option><option value="abroad">Outside Russia</option></select></label>
             </div>
           </section>
           <section class="profile-block" aria-labelledby="pb-goal">
-            <h2 id="pb-goal">5. Career goal <small>optional</small></h2>
-            <textarea name="goal" rows="3" maxlength="300" placeholder="In your own words — what you want to do after the master’s"></textarea>
+            <h2 id="pb-goal">Career goal <small>optional</small></h2>
+            <textarea name="goal" aria-labelledby="pb-goal" rows="3" maxlength="300" placeholder="In your own words — what you want to do after the master’s"></textarea>
           </section>
           <div class="actions profile-actions">
-            <button class="primary" id="profile-next" type="submit">Save and find programmes</button>
+            <button class="primary" id="profile-next" type="submit">Continue to programme selection</button>
             <button class="text-link" id="profile-expand" type="button">Expand all</button>
-            <button class="text-link" id="example" type="button">Fill with a sample profile</button>
+            <button class="text-link" id="example" type="button">Fill with sample background</button>
           </div>
         </form>
       </section>
@@ -132,10 +99,51 @@
         <div class="choice-toolbar">
           <div class="choice-preferences">
             <p id="choice-preferences"></p>
-            <button class="text-link" type="button" data-stage="profile">Edit preferences</button>
           </div>
           <button type="button" data-stage="plan" id="to-plan" class="primary">Build my plan</button>
         </div>
+        <details id="programme-preferences" class="surface programme-preferences">
+          <summary>Edit programme preferences</summary>
+          <form id="preferences-form">
+            <section class="profile-block" aria-labelledby="pb-study">
+              <h2 id="pb-study" tabindex="-1">Subject and destinations</h2>
+              <div class="row">
+                <label>Subject focus<select name="track"><option value="explore">I’m still exploring</option></select></label>
+                <label>Entry year<select name="year"><option value="2027">2027</option><option value="2028">2028</option></select></label>
+              </div>
+              <label>Describe what you want to study <small>optional, English or Russian</small>
+                <input type="text" name="interest" maxlength="220" placeholder="For example, quantitative finance and risk">
+              </label>
+              <div class="field">
+                <span class="field-label" id="countries-label">Countries <small>choose as many as you like; none = all</small></span>
+                <div class="multi" id="country-multi">
+                  <button type="button" class="multi-toggle" id="country-toggle" aria-haspopup="true" aria-expanded="false" aria-labelledby="countries-label country-toggle"><span id="country-summary">All destinations</span><span aria-hidden="true">▾</span></button>
+                  <div class="multi-panel" id="country-panel" hidden>
+                    <label class="any-country"><input type="checkbox" name="countryAny" value="1" id="country-any"> <span><strong>Anywhere</strong> — location doesn’t matter, cost and fit do</span></label>
+                    <div class="regions" id="country-regions"></div>
+                    <input type="search" id="country-search" placeholder="Search countries" aria-label="Search countries">
+                    <div id="profile-countries" class="multi-list" role="group" aria-labelledby="countries-label"></div>
+                    <div class="multi-foot"><button type="button" class="text-link" id="country-clear">Clear</button><button type="button" class="secondary" id="country-done">Done</button></div>
+                  </div>
+                </div>
+                <div id="country-chips" class="chips" aria-live="polite"></div>
+              </div>
+            </section>
+            <section class="profile-block" aria-labelledby="pb-level">
+              <h2 id="pb-level">Ranking, budget and funding</h2>
+              <div class="row">
+                <label>Ranking to use<select name="rankSource"><option value="qs">QS World University Rankings 2027</option><option value="ft">FT Masters in Finance 2026</option><option value="either">Either ranking</option></select></label>
+                <label>How top should it be?<select name="rankMax"><option value="any">Any level</option><option value="10">Top 10</option><option value="25">Top 25</option><option value="50">Top 50</option><option value="100">Top 100</option></select></label>
+              </div>
+              <div class="row">
+                <label>Tuition budget<select name="budget"><option value="any">No fixed limit</option><option value="free">Free only — tuition-free or full scholarship</option><option value="5000">Up to €5,000 a year</option><option value="10000">Up to €10,000 a year</option><option value="20000">Up to €20,000 a year</option><option value="35000">Up to €35,000 a year</option><option value="50000">Up to €50,000 a year</option><option value="70000">Up to €70,000 a year</option></select></label>
+                <label>How you’ll pay<select name="funding"><option value="">Myself or with family help</option><option value="partial">I need a partial scholarship</option><option value="full">Only with a full scholarship (tuition + living)</option><option value="loan">Education loan</option><option value="sponsor">Employer or sponsor</option></select></label>
+              </div>
+            </section>
+            <div class="actions"><button type="submit" class="primary">Update recommendations</button></div>
+          </form>
+        </details>
+        <p class="switch-note" id="switch-note" hidden></p>
         <div class="choice-views" role="group" aria-label="Programme list">
           <button type="button" data-programme-view="recommended" aria-pressed="false">Recommended</button>
           <button type="button" data-programme-view="all" aria-pressed="false">All programmes</button>
@@ -151,7 +159,7 @@
           <div id="funding"></div>
           <div id="lookup"></div>
         </div>
-        <div class="result-bar"><div><strong id="result-count" aria-live="polite"></strong><p class="hint" id="rank-status"></p></div></div>
+        <div class="result-bar"><div><strong id="result-count" tabindex="-1" aria-live="polite"></strong><p class="hint" id="rank-status"></p></div></div>
         <div id="match-extra" class="match-extra"></div>
         <div id="cards" class="cards"></div>
         <p id="choice-status" class="hint" role="status"></p>

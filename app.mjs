@@ -34,7 +34,6 @@ const savedCountries = profileCountries(hasLegacyProfile || Array.isArray(savedP
 const state = {
   profile:{...defaultProfile,background:"",...savedProfile,countries:savedCountries},
   profileComplete:saved.profileComplete ?? hasLegacyProfile,
-  profileStep:Number.isInteger(saved.profileStep) && saved.profileStep>=0 && saved.profileStep<4?saved.profileStep:0,
   shortlist:Array.isArray(saved.shortlist) ? [...new Set(saved.shortlist.filter(id=>index.has(id)))] : [],
   deadlines:saved.deadlines ?? {},
   completed:Array.isArray(saved.completed)?saved.completed:[],
@@ -47,10 +46,10 @@ const state = {
   draftText:"", draftMode:"", lastDraftType:"sop", lastDraftProgramme:""
 };
 const profileForm = $("profile-form");
+const preferencesForm = $("preferences-form");
 let databaseRows = [], databaseTotal = 0, databaseQueryId = 0, databaseTimer, databaseLoading = false;
-let editingProfileStep = null;
 let renderedChoices = "";
-for (const select of [profileForm.elements.track,$("track")]) {
+for (const select of [preferencesForm.elements.track,$("track")]) {
   for (const [id,label] of Object.entries(tracks)) {
     const option = document.createElement("option");
     option.value = id;
@@ -72,9 +71,8 @@ for (const [id,label] of Object.entries(countries)) {
   $("profile-countries").append(choice);
 }
 function renderCountryPicker() {
-  const any = state.profile.countryAny==="1";
-  const picked = any ? [] : (state.profile.countries || []);
-  $("country-any").checked = any;
+  const any = $("country-any").checked;
+  const picked = any ? [] : [...$("profile-countries").querySelectorAll("input:checked")].map(box=>box.value);
   for (const box of $("profile-countries").querySelectorAll("input")) box.disabled = any;
   $("country-summary").textContent = any ? "Anywhere — cost and fit first" : picked.length ? picked.length+" selected" : "All destinations";
   $("country-chips").innerHTML = picked.map(id=>'<span class="chip">'+safe(countries[id]||id)+'<button type="button" data-unpick="'+id+'" aria-label="Remove '+safe(countries[id]||id)+'">×</button></span>').join("");
@@ -94,15 +92,17 @@ for (const [k,r] of Object.entries(regions)) {
 $("country-regions").addEventListener("click",e=>{ const b=e.target.closest("[data-region]"); if (!b) return;
   $("country-any").checked=false;
   for (const box of $("profile-countries").querySelectorAll("input")) { box.disabled=false; if (regions[b.dataset.region].codes.includes(box.value)) box.checked=true; }
-  profileForm.dispatchEvent(new Event("input")); });
+  renderCountryPicker(); });
 $("country-toggle").addEventListener("click",()=>toggleCountryPanel($("country-panel").hidden));
 $("country-done").addEventListener("click",()=>{ toggleCountryPanel(false); $("country-toggle").focus(); });
-$("country-clear").addEventListener("click",()=>{ for (const b of $("profile-countries").querySelectorAll("input")) b.checked=false; profileForm.dispatchEvent(new Event("input")); });
+$("country-clear").addEventListener("click",()=>{ for (const b of $("profile-countries").querySelectorAll("input")) b.checked=false; $("country-any").checked=false; renderCountryPicker(); });
 $("country-search").addEventListener("input",e=>filterCountries(e.target.value));
+$("country-any").addEventListener("change",renderCountryPicker);
+$("profile-countries").addEventListener("change",renderCountryPicker);
 $("country-panel").addEventListener("keydown",e=>{ if (e.key==="Escape") { toggleCountryPanel(false); $("country-toggle").focus(); } });
 document.addEventListener("click",e=>{ if (!$("country-panel").hidden && !e.target.closest("#country-multi")) toggleCountryPanel(false); });
 $("country-chips").addEventListener("click",e=>{ const b=e.target.closest("[data-unpick]"); if (!b) return;
-  const box=$("profile-countries").querySelector('input[value="'+b.dataset.unpick+'"]'); if (box) box.checked=false; profileForm.dispatchEvent(new Event("input")); });
+  const box=$("profile-countries").querySelector('input[value="'+b.dataset.unpick+'"]'); if (box) box.checked=false; renderCountryPicker(); });
 { const pr=state.profile;
   if (pr.test==="none") pr.test="maybe"; if (pr.test==="unsure") pr.test="valid";
   const m=String(pr.gpa||"").match(/^\s*([\d.,]+)\s*\/\s*(\d+)/); if (m) { pr.gpa=m[1]; pr.gpaScale=["4","5","10","100"].includes(m[2])?m[2]:pr.gpaScale; } }
@@ -113,53 +113,27 @@ function persist() {
   try {
     localStorage.setItem(storageKey,JSON.stringify({
       profile:state.profile,shortlist:state.shortlist,deadlines:state.deadlines,completed:state.completed,stage:state.active,
-      profileComplete:state.profileComplete,profileStep:state.profileStep,programmeView:state.programmeView,
+      profileComplete:state.profileComplete,programmeView:state.programmeView,
       planProgramme:state.planProgramme,milestones:state.milestones,feeLimits:state.feeLimits,
       feeEstimates:state.feeEstimates,feeDeferred:state.feeDeferred
     }));
   } catch {}
 }
 
-function syncProfile() {
-  for (const input of profileForm.elements) {
+function syncForm(form) {
+  for (const input of form.elements) {
     if (input.name==="countries") input.checked=state.profile.countries.includes(input.value);
     else if (input.name==="countryAny") input.checked=state.profile.countryAny==="1";
     else if (input.name && Object.hasOwn(state.profile,input.name)) input.value=state.profile[input.name];
   }
 }
 
-function profileValues() {
-  const form = new FormData(profileForm);
+function preferenceValues() {
+  const form = new FormData(preferencesForm);
   const any = form.get("countryAny")==="1";
   const picked = any ? [] : form.getAll("countries");
   return {...state.profile,...Object.fromEntries(form),countryAny:any?"1":"",countries:picked,
     country:picked.length===1 && ["UK","US"].includes(picked[0])?picked[0]:"both"};
-}
-
-function profileGroups(profile, editingControls = false) {
-  const subjects = profile.interest.trim() || tracks[profile.track] || "Exploring subjects";
-  const destinations = profile.countries.map(id=>countries[id]).join(", ") || "All destinations";
-  const option = name=>[...profileForm.elements[name].options].find(item=>item.value===profile[name])?.textContent ?? "";
-  const sections = [
-    {title:"Study plans", edit:"Edit study plans", fields:[["Study interest",subjects],["Destinations",destinations],["Entry year",profile.year]]},
-    {title:"Academic background and tests", edit:"Edit background and tests", fields:[
-      ["Academic background",option("background")||"Not specified"],
-      ["GRE / GMAT",option("test")+(profile.greScore?" · "+profile.greScore:"")],
-      ["IELTS or equivalent",option("english")+(profile.ieltsScore?" · "+profile.ieltsScore:"")]
-    ]},
-    {title:"Level and budget", edit:"Edit level and budget", fields:[
-      ["Grades",(option("grades")||"Not specified").replace(/ \(.*$/,"")+(profile.gpa?" · GPA "+profile.gpa:"")],
-      ["Experience",option("workYears")],
-      ["Level",profile.rankMax==="any"?"Any level":"Top "+profile.rankMax+" · "+option("rankSource").replace(/ \(.*$/,"")],
-      ["Tuition budget",option("budget")+(profile.funding?" · "+option("funding"):"")]
-    ]}
-  ];
-  if (editingControls) sections.push({title:"Career goal",edit:"Edit career goal",fields:profile.goal.trim()?[["Career goal",profile.goal]]:[]});
-  return sections.map(({title,edit,fields},step)=>
-    '<section class="profile-group"><div class="profile-group-heading"><h2>'+safe(title)+'</h2>'+
-    (editingControls?'<button class="text-link" type="button" data-edit-profile="'+step+'">'+safe(edit)+'</button>':'')+
-    '</div>'+(fields.length?'<dl>'+fields.map(([name,value])=>'<div><dt>'+safe(name)+'</dt><dd>'+safe(value)+'</dd></div>').join("")+'</dl>':
-      '<p class="hint">A goal helps tailor your applications and drafts.</p>')+'</section>').join("");
 }
 
 function examSource() {
@@ -176,16 +150,15 @@ function renderSwitchNote() {
   if (fit==="switch") note.textContent="You’re changing field: "+from+". ApplyPath keeps programmes that accept other backgrounds and shows the courses to prove: "+prerequisites[pr.track]+".";
   if (fit==="hard") note.textContent="You’re changing field: "+from+". Most "+(tracks[pr.track]||"")+" master’s require a bachelor’s in the field ("+prerequisites[pr.track]+
     "), so standard programmes are marked “Eligibility risk”. Look for conversion master’s"+(bridges(pr.track,pr.background)?" or bridge programmes such as "+bridges(pr.track,pr.background):"")+
-    " — the AI search on the Matches page asks for them — or take accredited courses first.";
+    " — AI search can look for them — or take accredited courses first.";
 }
 const blockOpen = new Set();
 function optText(name) { return [...profileForm.elements[name].options].find(o=>o.value===state.profile[name])?.textContent ?? ""; }
 function blockSummary(i) {
   const p=state.profile, short=s=>String(s||"").replace(/ \(.*$/,"");
-  if (i===0) return [p.interest?.trim()||tracks[p.track]||"Still exploring", p.countryAny?"Anywhere":(p.countries||[]).length?(regions.europe.codes.every(c=>p.countries.includes(c))?"Europe"+(p.countries.length>regions.europe.codes.length?" +"+(p.countries.length-regions.europe.codes.length):""):p.countries.length>4?p.countries.length+" countries":p.countries.map(c=>countries[c]).join(", ")):"All destinations", p.year].join(" · ");
-  if (i===1) return [p.degreeTitle||short(optText("background"))||"Field not set", p.gpa?"GPA "+p.gpa+"/"+p.gpaScale:(p.grades?short(optText("grades")):"no GPA yet"), short(optText("workYears"))].join(" · ");
-  if (i===2) return ["GRE/GMAT: "+optText("test")+(p.greScore?" ("+p.greScore+")":""), "English: "+optText("english")+(p.ieltsScore?" ("+p.ieltsScore+")":"")].join(" · ");
-  if (i===3) return [p.rankMax==="any"?"Any level":"Top "+p.rankMax, short(optText("budget")), short(optText("funding")), optText("residence")].join(" · ");
+  if (i===0) return [p.degreeTitle||short(optText("background"))||"Field not set", p.gpa?"GPA "+p.gpa+"/"+p.gpaScale:(p.grades?short(optText("grades")):"no GPA yet"), short(optText("workYears"))].join(" · ");
+  if (i===1) return ["GRE/GMAT: "+optText("test")+(p.greScore?" ("+p.greScore+")":""), "English: "+optText("english")+(p.ieltsScore?" ("+p.ieltsScore+")":"")].join(" · ");
+  if (i===2) return optText("residence");
   return p.goal?.trim() ? p.goal.trim().slice(0,90)+(p.goal.length>90?"…":"") : "Not written yet";
 }
 function renderBlocks() {
@@ -216,11 +189,10 @@ $("profile-expand").addEventListener("click",()=>{
   if (blockOpen.size===n) blockOpen.clear(); else for (let i=0;i<n;i++) blockOpen.add(i);
   renderBlocks();
 });
-function renderProfile(focus = false) {
+function renderProfile() {
   renderBlocks();
-  renderCountryPicker(); renderSwitchNote();
-  const [list,src]=examSource(); renderExamAdvice($("exam-advice"),list,state.profile,src);
-  if (focus) $("pb-study").focus();
+  const [list,src]=examSource();
+  renderExamAdvice($("exam-advice"),list,state.profile,src);
 }
 
 function profileRequest(profile) {
@@ -251,14 +223,18 @@ function show(stage, focus = true) {
     if (id===stage) tab.setAttribute("aria-current","step"); else tab.removeAttribute("aria-current");
   }
   if (stage==="profile") {
-    editingProfileStep=null;
-    syncProfile();
+    syncForm(profileForm);
     renderProfile();
   }
   if (stage==="catalogue") {
     scheduleDatabaseSearch();
     renderCatalogue();
-    if (previous!==stage || !$("funding").hasChildNodes()) renderFundingPanel();
+    if (previous!==stage || !$("funding").hasChildNodes()) {
+      syncForm(preferencesForm);
+      renderCountryPicker();
+      renderSwitchNote();
+      renderFundingPanel();
+    }
   }
   if (stage==="plan") { renderPlan(); renderExamAdvice($("plan-exam-advice"),state.shortlist.map(id=>index.get(id)).filter(Boolean),state.profile,"your shortlist"); }
   if (stage==="drafts") renderDrafts();
@@ -782,27 +758,39 @@ function syncEmailLink() {
   else link.removeAttribute("href");
 }
 
-let saveTimer=null;
-profileForm.addEventListener("input",event=>{
-  if (event.target.id==="country-search") return;
-  clearTimeout(saveTimer);
-  saveTimer=setTimeout(()=>{ saveProfile(profileValues()); persist(); renderCountryPicker(); renderSwitchNote(); renderBlocks(); { const [l,s]=examSource(); renderExamAdvice($("exam-advice"),l,state.profile,s); }
-    $("profile-storage-note").textContent="Saved in this browser · "+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); },250);
+function saveBackground() {
+  saveProfile({...state.profile,...Object.fromEntries(new FormData(profileForm))});
+  persist();
+}
+
+profileForm.addEventListener("input",()=>{
+  saveBackground();
+  renderProfile();
+  $("profile-storage-note").textContent="Saved in this browser · "+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
 });
 profileForm.addEventListener("submit",event=>{
   event.preventDefault();
-  saveProfile(profileValues());
+  saveBackground();
   state.profileComplete=true;
   setProgrammeView("recommended",true);
   show("catalogue");
+  if (state.profile.track==="explore" && !state.profile.interest.trim()) $("programme-preferences").open=true;
 });
 $("example").addEventListener("click",()=>{
-  saveProfile({...defaultProfile,track:"quant",countries:["UK","IE","SG"],country:"both",background:"quant",gpa:"4.6",gpaScale:"5",
-    test:"maybe",english:"valid",ieltsScore:"6.5",goal:""});
-  state.profileComplete=true;
-  syncProfile();
+  saveProfile({...state.profile,background:"quant",gpa:"4.6",gpaScale:"5",test:"maybe",english:"valid",ieltsScore:"6.5"});
+  syncForm(profileForm);
+  renderProfile();
+  persist();
+});
+preferencesForm.addEventListener("submit",event=>{
+  event.preventDefault();
+  saveProfile(preferenceValues());
+  toggleCountryPanel(false);
+  $("programme-preferences").open=false;
+  renderSwitchNote();
+  renderFundingPanel();
   setProgrammeView("recommended",true);
-  show("catalogue");
+  $("result-count").focus();
 });
 $("choice-ai-toggle").addEventListener("click",event=>{
   const panel=$("choice-ai-panel");
@@ -848,7 +836,7 @@ document.addEventListener("click",async event=>{
   }
   if ("plans" in button.dataset) { showPlans(""); return; }
   if ("editLevel" in button.dataset) {
-    show("profile"); blockOpen.add(3); renderBlocks(); $("pb-level").scrollIntoView({block:"start"}); return;
+    show("catalogue"); $("programme-preferences").open=true; $("pb-level").scrollIntoView({block:"start"}); return;
   }
   if (button.id==="toggle-over") { state.showOverBudget=!state.showOverBudget; scheduleDatabaseSearch(); renderCatalogue(); return; }
   if (button.id==="go-lookup") { show("catalogue"); const d=document.querySelector("#lookup details"); if (d) { d.open=true; d.scrollIntoView({block:"start"}); document.getElementById("lk-uni")?.focus(); } return; }
@@ -1217,6 +1205,5 @@ getSample().then(sample=>{
 const linkStage=location.hash.slice(1);
 const knownStage=stage=>stage==="match" || sections.includes(stage);
 refreshRecommendations();
-syncProfile();
 show(knownStage(linkStage)?linkStage:knownStage(saved.stage)?saved.stage:"profile",false);
 window.addEventListener("hashchange",()=>show(location.hash.slice(1)));

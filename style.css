@@ -402,3 +402,9 @@ dd{margin:0 0 7px;color:var(--mute)}
 .choice-more{justify-content:center;margin-block:16px}
 @media(max-width:930px){.choice-filters{grid-template-columns:1fr 1fr}.choice-ai{grid-column:1/-1;justify-self:start}}
 @media(max-width:690px){.choice-toolbar{align-items:flex-start}.choice-views button{padding-inline:9px}.choice-toolbar .primary{font-size:.88rem}}
+
+.programme-preferences{margin:0 0 16px;padding-block:12px}
+.programme-preferences>summary{cursor:pointer;color:var(--green);font-weight:700}
+.programme-preferences[open]>summary{margin-bottom:14px}
+.programme-preferences .profile-block{margin:0 0 14px}
+#switch-note:not([hidden]){margin:0 0 16px}
