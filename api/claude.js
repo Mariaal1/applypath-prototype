@@ -7,7 +7,8 @@ const CLAUDE = {complex: process.env.CLAUDE_MODEL_COMPLEX || "claude-sonnet-5-5"
 const GEMINI = {text: process.env.GEMINI_MODEL || "gemini-3.8-flash", search: process.env.GEMINI_SEARCH_MODEL || process.env.GEMINI_MODEL || "gemini-3.8-flash",
   fallback: process.env.GEMINI_FALLBACK_MODEL || "gemini-2.5-flash"};
 const GATEWAY = {default: process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash", complex: process.env.AI_GATEWAY_MODEL_COMPLEX || process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash"};
-const hits = new Map(); // best-effort per-IP limit (per warm instance)
+const hits = new Map();
+let lastTries = []; // model, status and time of each attempt (no keys), for the owner's diagnostics // best-effort per-IP limit (per warm instance)
 
 // Vercel passes the project's OIDC token to every function call in this header; it rotates, so read it per request.
 const gatewayToken = req => process.env.AI_GATEWAY_API_KEY || String(req?.headers?.["x-vercel-oidc-token"] || "") || process.env.VERCEL_OIDC_TOKEN || "";
@@ -70,13 +71,19 @@ async function geminiCall(model, prompt, tier, webSearch, withThinking) {
   if (withThinking) generationConfig.thinkingConfig = {thinkingLevel: tier === "complex" ? "medium" : "low"};
   const payload = {contents: [{role: "user", parts: [{text: prompt}]}], generationConfig};
   if (webSearch) payload.tools = [{google_search: {}}];
-  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
-    method: "POST",
-    headers: {"content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY},
-    body: JSON.stringify(payload)
-  });
-  const data = await r.json().catch(() => ({}));
-  return {ok: r.ok, status: r.status, data};
+  // Each attempt has its own time limit so a hanging model leaves time for the fallback within the function's 60 s.
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), tier === "complex" ? 40000 : 20000);
+  try {
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+      method: "POST", signal: ctl.signal,
+      headers: {"content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY},
+      body: JSON.stringify(payload)
+    });
+    const data = await r.json().catch(() => ({}));
+    return {ok: r.ok, status: r.status, data};
+  } catch (e) {
+    return {ok: false, status: 504, data: {error: {status: e.name === "AbortError" ? "TIMEOUT" : "NETWORK"}}};
+  } finally { clearTimeout(timer); }
 }
 
 async function askGemini(prompt, tier, webSearch) {
@@ -84,8 +91,10 @@ async function askGemini(prompt, tier, webSearch) {
   const chain = [webSearch ? GEMINI.search : GEMINI.text, GEMINI.fallback, "gemini-2.5-flash-lite"].filter((m, i, a) => m && a.indexOf(m) === i);
   let res;
   for (const [i, model] of chain.entries()) {
+    const t0 = Date.now();
     res = await geminiCall(model, prompt, tier, webSearch, i === 0);
-    if (res.ok || ![400, 404, 429, 500, 503].includes(res.status)) break;
+    lastTries.push({model, status: res.status, error: res.ok ? "" : String(res.data?.error?.status || ""), ms: Date.now() - t0});
+    if (res.ok || ![400, 404, 429, 500, 503, 504].includes(res.status)) break;
   }
   const data = res.data;
   if (!res.ok) throw Object.assign(new Error("upstream"), {status: res.status, type: data?.error?.status});
@@ -101,6 +110,11 @@ async function askGemini(prompt, tier, webSearch) {
 
 module.exports = async (req, res) => {
   const which = provider(req);
+  if (req.method === "GET" && /[?&]diag=1/.test(req.url || "") && which === "gemini") {
+    lastTries = [];
+    try { await askGemini("Reply with one word: hello", "default", false); } catch {}
+    return res.status(200).json({provider: which, tries: lastTries});
+  }
   if (req.method === "GET") {
     const enabled = which === "gateway" ? await gatewayWorks(req) : Boolean(which);
     // reason helps the site owner see what is missing; it never contains a key or token
