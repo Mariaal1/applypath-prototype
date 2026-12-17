@@ -79,6 +79,11 @@ async function upsertProgrammes(client, list, origin, ranks) {
 
 module.exports = async (req, res) => {
   try {
+    // Service endpoint: closed unless ADMIN_KEY is set in Vercel and sent as the x-admin-key header.
+    const key = process.env.ADMIN_KEY || "";
+    const given = String(req.headers["x-admin-key"] || "");
+    const ok = key.length >= 16 && given.length === key.length && require("crypto").timingSafeEqual(Buffer.from(given), Buffer.from(key));
+    if (!ok) return send(res, 403, {error: "Admin access is closed."});
     if (!db()) return send(res, 503, {error: "Database is not connected."});
     await ensureSchema();
     if (req.method === "GET") return send(res, 200, await status());

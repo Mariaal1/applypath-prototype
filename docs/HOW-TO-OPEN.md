@@ -64,3 +64,10 @@ Neon Postgres (бесплатный план, Франкфурт)
 - Оплата Plus — демо, деньги не списываются; тариф просто записывается в аккаунт.
 - Файлы документов (PDF и т. п.) хранятся в браузере, на сервер пока не загружаются.
 - Восстановления пароля по почте пока нет.
+
+## Privacy and access
+
+- The database (Neon, Frankfurt) is reachable only with its connection string, which is stored in the Vercel project's environment variables. Only the owner of the Vercel account can open it (Storage → applypath-db).
+- Passwords are stored as scrypt hashes; email codes are stored as HMAC hashes. Nobody, including the owner, can read a password.
+- Through the website a signed-in user can read and change only their own data (`/api/state` checks the session cookie). The programme catalogue is public on purpose.
+- The service endpoint `/api/admin` (seeding, counts) is closed. To use it, add `ADMIN_KEY` (any random string, 16+ characters) in Vercel → Settings → Environment Variables, redeploy, and send it as the `x-admin-key` header.
