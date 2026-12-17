@@ -92,13 +92,23 @@ async function geminiCall(model, prompt, tier, webSearch, withThinking, share = 
 // ---- Web search through Tavily (TAVILY_API_KEY) ----
 // The model first turns the task into 1-3 short search queries, Tavily finds pages, and the model answers from those pages only.
 // This replaces Google Search grounding, which has its own small quota on free Gemini keys.
+// Study-abroad portals and agencies copy (and age) university data, so they are left out; official sites come first.
+const AGGREGATORS = ["yocket.com", "edworld.com.pk", "nbyula.com", "shiksha.com", "leverageedu.com", "collegedunia.com", "idp.com", "upgrad.com",
+  "gradright.com", "leapscholar.com", "universitykart.com", "geeksforgeeks.org", "quora.com", "reddit.com", "medium.com",
+  "edvoy.com", "unipage.net", "uniacco.com", "amberstudent.com", "applyboard.com", "searchmyuni.com", "edmissions.com"];
+const officialScore = url => {
+  const h = (url.match(/^https?:\/\/([^/]+)/)?.[1] || "").toLowerCase();
+  if (/(\.edu|\.ac\.[a-z]{2}|\.edu\.[a-z]{2})$/.test(h) || /(^|\.)(uni|univ|universit|tu|eth|epfl|ucl|lse|kcl|hec|esade|ie|bocconi|tudelft|uu|uva|rug|kuleuven)[a-z-]*\./.test(h)) return 2;
+  if (/\.(gov|gouv|gob|gv)(\.[a-z]{2})?$/.test(h) || /(daad|chevening|study-in-germany|studyinnl|nuffic|eacea\.ec\.europa|campusfrance|britishcouncil|ets\.org|ielts\.org)\./.test(h)) return 1;
+  return 0;
+};
 async function tavilySearch(query) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
   try {
     const r = await fetch("https://api.tavily.com/search", {
       method: "POST", signal: ctl.signal,
       headers: {"content-type": "application/json", authorization: "Bearer " + process.env.TAVILY_API_KEY},
-      body: JSON.stringify({query: query.slice(0, 380), search_depth: "basic", max_results: 6, chunks_per_source: 3, include_answer: false})
+      body: JSON.stringify({query: query.slice(0, 380), search_depth: "basic", max_results: 8, chunks_per_source: 3, include_answer: false, exclude_domains: AGGREGATORS})
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error("tavily"), {status: r.status, type: d?.detail?.error || d?.error || "tavily"});
@@ -124,11 +134,11 @@ async function withTavily(prompt, tier, model) {
   const found = (await Promise.all(queries.map(q => tavilySearch(q).catch(() => [])))).flat();
   const byUrl = new Map();
   for (const r of found) if (!byUrl.has(r.url) || byUrl.get(r.url).score < r.score) byUrl.set(r.url, r);
-  const results = [...byUrl.values()].sort((a, b) => b.score - a.score).slice(0, 8);
+  const results = [...byUrl.values()].sort((a, b) => (officialScore(b.url) - officialScore(a.url)) || (b.score - a.score)).slice(0, 8);
   const context = results.length
     ? results.map((r, i) => "[" + (i + 1) + "] " + r.title + "\nURL: " + r.url + "\n" + r.content).join("\n\n")
     : "(The search returned nothing.)";
-  const out = await model(prompt + "\n\nWEB SEARCH RESULTS (found just now; use only these pages as sources, prefer official sites, " +
+  const out = await model(prompt + "\n\nWEB SEARCH RESULTS (found just now; use only these pages as sources; official university, scholarship and government pages come first and win over any other page; " +
     "give the URL of the page you rely on, and if they do not contain the answer, say it was not found instead of guessing):\n\n" + context, tier);
   return {...out, sources: results.map(r => ({url: r.url, title: r.title})), search: "tavily", queries};
 }
