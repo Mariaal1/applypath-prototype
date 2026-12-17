@@ -133,7 +133,8 @@ module.exports = async (req, res) => {
               [u.email, u.name, hashPassword(u.password), u.plan || "free"])).rows[0].id;
             created++;
           }
-          await client.query("insert into user_state (user_id, data) values ($1,$2::jsonb) on conflict (user_id) do nothing", [id, JSON.stringify(u.state || {})]);
+          // demo accounts are reset to their prepared state each time this step runs
+          await client.query("insert into user_state (user_id, data) values ($1,$2::jsonb) on conflict (user_id) do update set data = excluded.data, updated_at = now()", [id, JSON.stringify(u.state || {})]);
         }
         out = {done: true, created, total: users.length};
       } else {
