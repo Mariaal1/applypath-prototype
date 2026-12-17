@@ -26,11 +26,12 @@ export function guessProvider(email) {
 export function mountAccount(root, onChange) {
   const render = () => {
     const a = account();
-    root.innerHTML = '<h2 id="pb-account">6. Your account and email</h2>' +
-      '<p class="hint">Connect the email you use for applications. Letters to universities are drafted here and open ready to send in your own mailbox, so replies come straight to you.</p>' +
+    root.innerHTML = '<h2 id="pb-account" class="acc-title">Your account</h2>' +
+      (a.email && !a.editing ? '' : '<p class="hint">Connect the email you use for applications. Letters to universities open ready to send in your own mailbox, so replies come straight to you.</p>') +
       (a.email && !a.editing
         ? '<div class="account-card"><div><strong>' + esc(a.name || "Your account") + '</strong><br>' + esc(a.email) + ' · letters open in ' + esc(providers[a.provider]?.name || "your mail app") + '</div>' +
-          '<div class="actions"><button type="button" class="text-link" id="acc-edit">Change</button><button type="button" class="text-link" id="acc-off">Disconnect</button></div></div>'
+          '<div class="actions"><button type="button" class="text-link" id="acc-edit">Change</button><button type="button" class="text-link" id="acc-off">Disconnect</button></div></div>' +
+          '<div class="acc-links"><button type="button" class="secondary" data-stage="profile" data-close-account>My profile and preferences</button><button type="button" class="secondary" data-stage="inbox" data-close-account>Letters to universities</button></div>'
         : '<div class="row"><label>Full name <small>as in your passport</small><input id="acc-name" type="text" maxlength="80" autocomplete="name" value="' + esc(a.name || "") + '"></label>' +
           '<label>Email<input id="acc-email" type="email" maxlength="120" autocomplete="email" value="' + esc(a.email || "") + '" placeholder="you@gmail.com"></label>' +
           '<label>Mail service<select id="acc-provider">' + Object.entries(providers).map(([k, v]) => '<option value="' + k + '"' + (a.provider === k ? " selected" : "") + '>' + (k === "app" ? "Other (mail app on this device)" : v.name) + '</option>').join("") + '</select></label></div>' +

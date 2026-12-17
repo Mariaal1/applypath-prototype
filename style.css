@@ -232,7 +232,7 @@ dd{margin:0 0 7px;color:var(--mute)}
 .profile-one .profile-block{border-top:1px solid var(--line);padding-top:1rem;margin-top:1rem}
 .profile-one .profile-block:first-of-type{border-top:0;margin-top:0;padding-top:0}
 .profile-block h2{font-size:1.1rem;margin:0 0 .6rem}
-#account.profile-block{margin-top:1rem}
+
 .field{display:flex;flex-direction:column;gap:.35rem;margin:.5rem 0}
 .field-label{font-weight:600}
 .multi{position:relative;max-width:420px}
@@ -281,3 +281,16 @@ dd{margin:0 0 7px;color:var(--mute)}
 .exam-card dl{display:grid;grid-template-columns:110px 1fr;gap:.25rem .75rem;margin:.5rem 0}
 .exam-card dt{font-weight:600}.exam-card dd{margin:0}
 #plan-exams{margin-bottom:1rem;padding:1rem}
+
+.account-menu{margin-left:auto;position:relative}
+.account-btn{display:flex;align-items:center;gap:.5rem;padding:.3rem .75rem .3rem .3rem;border:1px solid var(--line);border-radius:999px;background:var(--paper,#fff);font:inherit;font-size:.9rem;cursor:pointer;max-width:240px}
+.account-btn #account-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avatar{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--soft,#eef3ef);color:#125d4a;font-weight:700;font-size:.8rem;flex:none}
+.account-btn.signed .avatar{background:#125d4a;color:#f5fff8}
+.account-pop{position:absolute;right:0;top:calc(100% + 8px);z-index:50;width:min(380px,calc(100vw - 24px));background:var(--paper,#fff);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.14);padding:1rem}
+.account-pop .row{grid-template-columns:1fr}
+.account-pop label{display:flex;flex-direction:column;gap:.25rem}
+.acc-title{font-size:1.05rem;margin:0 0 .4rem}
+.acc-links{display:flex;flex-direction:column;gap:.4rem;margin-top:.75rem}
+.account-card .actions{margin:0}
+@media(max-width:690px){.account-btn #account-label{display:none}.account-btn{padding:.25rem}}

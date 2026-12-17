@@ -8,7 +8,7 @@ import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=1";
 import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=2";
 import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=1";
 import {renderExamAdvice} from "./exams.mjs?v=1";
-import {mountAccount,renderInbox,inboxCount} from "./inbox.mjs?v=1";
+import {mountAccount,renderInbox,inboxCount,account} from "./inbox.mjs?v=1";
 import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=1";
 loadCustomProgrammes();
 import {curriculum,sampleLetter,interviewQuestions,notesOnlyEssays,prepareInterviewDraft,composeInterviewDraft,sopFollowUpPrompt,readSopFollowUp,sopDraftPrompts,composeAssistedSop} from "./letter.mjs?v=interview2";
@@ -221,7 +221,7 @@ function show(stage, focus = true) {
   if (stage==="plan") { renderPlan(); renderExamAdvice($("plan-exam-advice"),state.shortlist.map(id=>index.get(id)).filter(Boolean),state.profile,"your shortlist"); }
   if (stage==="drafts") renderDrafts();
   if (stage==="inbox") renderInbox($("inbox-body"),{programmes:state.shortlist.map(id=>index.get(id)).filter(Boolean),sample:coachSample,profile:state.profile,
-    onAccount:()=>{ show("profile"); $("account").scrollIntoView({block:"start"}); }});
+    onAccount:()=>setTimeout(()=>toggleAccount(true),0)});
   if (stage==="docs") renderDocuments($("docs-body"),{programmes:state.shortlist.map(id=>index.get(id)).filter(Boolean),profile:state.profile,
     saveFile,onOpenDrafts:id=>{state.lastDraftProgramme=id;show("drafts");}});
   if (focus) {
@@ -1069,7 +1069,24 @@ mountLookup($("lookup"),{year:state.profile.year||"2027",onAdded:p=>{
   $("count-nav").textContent=programmes.length;
   persist(); renderCatalogue();
 }});
-mountAccount($("account"),()=>{ if (state.active==="inbox") show("inbox",false); });
+function syncAccountButton() {
+  const acc=account();
+  const initials=(acc.name||acc.email||"").split(/[\s@.]+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join("");
+  $("account-label").textContent=acc.email?(acc.name||acc.email):"Sign in";
+  $("account-btn").classList.toggle("signed",Boolean(acc.email));
+  if (acc.email && initials) $("account-avatar").textContent=initials;
+  else $("account-avatar").innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+}
+function toggleAccount(open) {
+  $("account-pop").hidden=!open; $("account-btn").setAttribute("aria-expanded",String(open));
+  if (open) ($("account-pop").querySelector("input,button")||$("account-pop")).focus();
+}
+$("account-btn").addEventListener("click",()=>toggleAccount($("account-pop").hidden));
+document.addEventListener("click",e=>{ if (!$("account-pop").hidden && !e.target.closest("#account-menu")) toggleAccount(false);
+  if (e.target.closest("[data-close-account]")) toggleAccount(false); });
+document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("account-pop").hidden) { toggleAccount(false); $("account-btn").focus(); } });
+mountAccount($("account"),()=>{ syncAccountButton(); if (state.active==="inbox") show("inbox",false); });
+syncAccountButton();
 artifactDownloads();
 getDictation().then(d=>{ if (d && coachSample && state.active==="drafts") renderDrafts(); });
 getSample().then(sample=>{
