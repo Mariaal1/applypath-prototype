@@ -45,7 +45,32 @@ function session(id) {
   return sessions[id];
 }
 
+const uclLength = Object.freeze({
+  target: 400,
+  characters: 3000,
+  source: "https://www.ucl.ac.uk/study/prospective-students/graduate/how-apply/writing-your-personal-statement",
+  text: "UCL allows 3,000 characters including spaces in the online form, or up to two A4 pages in an uploaded document."
+});
+const programmeLengths = Object.freeze({
+  ucl: {...uclLength, optionalSource: "https://www.ucl.ac.uk/study/prospective-students/graduate/courses/finance-msc"},
+  "ucl-ml": uclLength,
+  "ucl-data": uclLength,
+  "ucl-entrepreneurship": uclLength,
+  "ox-mfe": {words: 500, source: "https://www.sbs.ox.ac.uk/programmes/degrees/msc-financial-economics/application-requirements"},
+  "ox-mafe": {words: 500, source: "https://www.sbs.ox.ac.uk/programmes/degrees/msc-applied-financial-economics/application-requirements"}
+});
+
+function lengthSettings(programme, kind, brief) {
+  const published = Object.hasOwn(programmeLengths, programme.id) ? programmeLengths[programme.id] : null;
+  const custom = Number(brief.words) || null;
+  const limit = custom && published?.words ? Math.min(custom, published.words) : custom || published?.words || null;
+  const suggested = published?.target || (kind === "sop" ? 750 : 500);
+  const target = limit ? Math.min(Math.floor(limit * 0.85), published?.characters ? suggested : Infinity) : suggested;
+  return {published, custom, limit, target, input: custom || published?.words || target};
+}
+
 function context({programme, profile, kind, topics, notesOnly, labels}, brief = {}) {
+  const length = lengthSettings(programme, kind, brief);
   return {
     document: notesOnly ? "notes for an essay the applicant must write personally" : kind === "sop" ? "statement of purpose" : "motivation letter",
     programme: {name: programme.degree, university: programme.school, country: programme.country,
@@ -56,7 +81,9 @@ function context({programme, profile, kind, topics, notesOnly, labels}, brief = 
       degree_title: profile.degreeTitle || "", work_experience_years: profile.workYears || "", career_goal: profile.goal || ""},
     changing_field: labels.fieldChange ? {from: labels.background || "", to: labels.programmeTrack || labels.track || "", required_preparation: labels.prerequisites || ""} : null,
     official_essay_prompt: (brief.prompt || "").trim() || null,
-    word_limit: Number(brief.words) || null
+    word_limit: length.limit,
+    word_target: length.target,
+    character_limit: length.published?.characters || null
   };
 }
 
@@ -132,18 +159,20 @@ async function extraQuestion(sample, ctx, turns, missing) {
   return {question, why: String(value?.why ?? "").slice(0, 240)};
 }
 
-function lengthRule(ctx, kind) {
-  if (ctx.word_limit) return "about " + Math.floor(ctx.word_limit * 0.85) + " words, including any placeholders (the programme's absolute limit is " + ctx.word_limit + " words)";
-  return kind === "sop" ? "about 700-850 words" : "about 450-550 words";
+function lengthRule(ctx) {
+  return "about " + ctx.word_target + " words, including any placeholders" +
+    (ctx.word_limit ? ", within the " + ctx.word_limit + "-word limit" : "") +
+    (ctx.character_limit ? ", and at most " + ctx.character_limit + " characters including spaces and line breaks" : "");
 }
+
 function writePrompt(ctx, turns, notesOnly, kind, previous, change) {
   const facts = turns.filter(t => t.a).map(t => ({question: t.q, answer: t.a}));
   const base = [
     notesOnly
       ? "This programme requires applicants to write their essay themselves. Do NOT write prose for them. Organise the applicant's interview answers into clear English bullet-point notes under the headings: Motivation, Evidence, Why this programme, Goals, Open questions to think about. Keep their own facts; translate Russian into English."
       : kind === "sop"
-        ? "Write a statement of purpose of " + lengthRule(ctx, "sop") + " in the applicant's own first-person voice, in English (translate any Russian answers)."
-        : "Write a motivation letter of " + lengthRule(ctx, "motivation") + " in the applicant's first-person voice, in English, starting with 'Dear Admissions Committee,' and ending with 'Sincerely,' and '[Your name]'.",
+        ? "Write a statement of purpose of " + lengthRule(ctx) + " in the applicant's own first-person voice, in English (translate any Russian answers)."
+        : "Write a motivation letter of " + lengthRule(ctx) + " in the applicant's first-person voice, in English, starting with 'Dear Admissions Committee,' and ending with 'Sincerely,' and '[Your name]'.",
     notesOnly ? "" : "Structure: a specific opening that shows the driving question (no clichés such as 'Since I was a child' or 'I have always been passionate'); evidence paragraphs that show what the applicant did, how and with what result, and what they learned; why this programme, tied to the applicant's own reasons and only to curriculum topics that appear in verified_curriculum_topics or in the applicant's answers; goals; a short close. Plain paragraphs, no headings, no bullet points.",
     notesOnly || !ctx.official_essay_prompt ? "" : "The programme set its own essay question (official_essay_prompt). Answer it directly: cover every part of it, in its order, and let the structure above serve that question.",
     notesOnly || !ctx.changing_field ? "" : "The applicant is changing field (changing_field). Explain the switch as a deliberate move and show the preparation they described; do not apologise for the background.",
@@ -203,21 +232,27 @@ export function mountCoach(root, sample, opts) {
         '<button class="text-link" type="button" id="coach-reset">Start over</button></div>'
       : (s.turns.length || s.question ? '<p class="hint">Answer at least 3 questions to get a draft. <button class="text-link" type="button" id="coach-reset">Start over</button></p>' : "");
     const words = s.draft && !opts.notesOnly ? countWords(s.draft) : 0;
-    const limit = Number(s.brief.words) || 0;
-    const lengthLine = words ? '<p class="coach-length' + (limit && words > limit ? ' over' : '') + '"><strong>Length:</strong> ' + words + ' words' +
-      (limit ? (words > limit ? ' — over the ' + limit + '-word limit, ask for a shorter version' : ' · limit ' + limit) : ' · no limit set') + '</p>' : '';
+    const length = lengthSettings(opts.programme, opts.kind, s.brief);
+    const {limit, published, target, input, custom} = length;
+    const characterLimit = published?.characters || 0;
+    const tooLong = Boolean((limit && words > limit) || (characterLimit && (s.draft || "").length > characterLimit));
+    const lengthLine = words ? '<p class="coach-length' + (tooLong ? ' over' : '') + '"><strong>Length:</strong> ' + words + ' words' +
+      (limit ? ' · ' + limit + ' words max' : ' · target about ' + target + ' words') +
+      (characterLimit ? ' · ' + s.draft.length.toLocaleString('en-GB') + ' / ' + characterLimit.toLocaleString('en-GB') + ' characters' : '') +
+      (tooLong ? ' — over the limit, ask for a shorter version' : '') + '</p>' : '';
     const crit = s.reasoning && (s.reasoning.criteria || []).length
       ? '<h4>Checked against admission criteria</h4><ul class="coach-criteria">' + s.reasoning.criteria.map(c =>
           '<li class="' + (c.met ? 'met' : 'unmet') + '"><span aria-hidden="true">' + (c.met ? '✓' : '✗') + '</span> <strong>' + esc(c.name) + '</strong>' +
           '<span class="sr-only">' + (c.met ? ' (met)' : ' (not met)') + '</span> — ' + esc(c.note) + '</li>').join("") + '</ul>' : '';
-    const briefSet = s.brief.prompt.trim() || limit;
-    const brief = '<details class="coach-brief"' + (!briefSet && !s.turns.length ? ' open' : '') + '><summary>' +
-      (briefSet ? 'Programme brief: ' + (s.brief.prompt.trim() ? '“' + esc(s.brief.prompt.trim().slice(0, 90)) + (s.brief.prompt.trim().length > 90 ? '…' : '') + '”' : 'no question') + (limit ? ' · ' + limit + ' words max' : '')
-        : 'Does the programme set its own essay question or word limit?') + '</summary>' +
-      '<p class="hint">Copy them from the programme’s application page' + (opts.programme.source ? ' (<a href="' + esc(opts.programme.source) + '" target="_blank" rel="noopener noreferrer">official page</a>)' : '') +
-      '. The interview and the draft will follow them. Leave empty if there is none.</p>' +
-      '<label for="coach-brief-prompt">Official essay question</label><textarea id="coach-brief-prompt" rows="3" maxlength="2000" placeholder="For example: Why are you applying to this programme and how will it help you reach your goals?">' + esc(s.brief.prompt) + '</textarea>' +
-      '<label for="coach-brief-words">Word limit</label><input id="coach-brief-words" type="number" min="100" max="3000" step="50" inputmode="numeric" value="' + esc(s.brief.words) + '">' +
+    const sourceLink = '<a href="' + esc(published?.source || opts.programme.source || "") + '" target="_blank" rel="noopener noreferrer">' + (published ? "Official length guidance" : "Official programme page") + '</a>';
+    const guidance = published?.text || (published?.words ? 'The programme caps this essay at ' + published.words + ' words.' : 'ApplyPath suggests this length for a first draft. Check the programme’s application instructions for its own limit.');
+    const brief = '<details class="coach-brief"' + (!s.turns.length ? ' open' : '') + '><summary>Essay guidance · ' +
+      (limit ? limit + ' words max' : 'about ' + target + ' words suggested') + '</summary>' +
+      '<p class="hint">' + guidance + ((published || opts.programme.source) ? ' ' + sourceLink : '') + '</p>' +
+      (published?.optionalSource ? '<p class="hint">The MSc Finance personal statement is optional. <a href="' + published.optionalSource + '" target="_blank" rel="noopener noreferrer">Programme requirements</a></p>' : '') +
+      '<label for="coach-brief-prompt">Official essay question</label><textarea id="coach-brief-prompt" rows="3" maxlength="2000" placeholder="Paste the question if your programme gives you one.">' + esc(s.brief.prompt) + '</textarea>' +
+      '<label for="coach-brief-words">' + (custom || published?.words ? 'Word limit' : 'Suggested draft length (words)') + '</label><input id="coach-brief-words" type="number" min="100" max="3000" step="1" inputmode="numeric" value="' + input + '">' +
+      '<p class="hint">Enter a different limit if your application gives you one. The suggested length applies automatically.</p>' +
       '<div class="actions"><button class="secondary" type="button" id="coach-brief-save">Save brief</button></div></details>';
     const reasoning = s.reasoning
       ? '<details class="coach-reasoning" open><summary>What the AI put in the ' + (opts.notesOnly ? "notes" : "letter") + ' and what it left out</summary>' +
@@ -317,8 +352,11 @@ export function mountCoach(root, sample, opts) {
     if (b.id === "coach-brief-save") {
       const p = (root.querySelector("#coach-brief-prompt").value || "").trim();
       const w = Number(root.querySelector("#coach-brief-words").value) || 0;
-      if (w && (w < 100 || w > 3000)) { status("Enter a word limit between 100 and 3000, or leave it empty."); return; }
-      s.brief = {prompt: p, words: w ? String(w) : ""}; ctx = context(opts, s.brief); persist(); render();
+      const length = lengthSettings(opts.programme, opts.kind, s.brief);
+      if (w && (!Number.isInteger(w) || w < 100 || w > (length.published?.words || 3000))) {
+        status("Enter a whole number between 100 and " + (length.published?.words || 3000) + ", or clear the field for the default."); return;
+      }
+      s.brief = {prompt: p, words: w && (length.custom || w !== length.input) ? String(w) : ""}; ctx = context(opts, s.brief); persist(); render();
       status(s.draft ? "Brief saved. Write a new version to apply it." : "Brief saved. The interview and the draft will follow it."); return;
     }
     if (b.id === "coach-start") return ask();
@@ -409,4 +447,4 @@ export function mountCoach(root, sample, opts) {
 }
 
 // Used by automated checks of the prompts (no effect on the page).
-export const promptKit = {context, questionRules, writePrompt, criteriaList, nextQuestion};
+export const promptKit = {context, questionRules, writePrompt, criteriaList, nextQuestion, lengthSettings};

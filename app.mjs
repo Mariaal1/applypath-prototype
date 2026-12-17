@@ -3,7 +3,7 @@ import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,avai
 import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=p16";
 import {feeScenario,feeMoney} from "./fees.mjs?v=p16";
 import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=p16";
-import {getSample,getDictation,mountCoach,savedDraft} from "./coach.mjs?v=p18";
+import {getSample,getDictation,mountCoach,savedDraft} from "./coach.mjs?v=p21";
 import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=p16";
 import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=p16";
 import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=p16";
