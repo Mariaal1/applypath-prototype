@@ -4,7 +4,7 @@ let cache = {};
 try { cache = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { cache = {}; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch {} };
 
-// Fees published on official pages (checked 17 Dec 2026). Used until Claude checks a programme.
+// Fees published on official pages (checked 17 Dec 2026). Used until AI checks a programme.
 const known = {
   "tum-informatics": {found: true, amount: "4,000–6,000", currency: "EUR", period: "per semester (non-EU)", eurPerYear: 8000, source: "https://www.tum.de/en/studies/fees/tuition"},
   "mannheim-mmm": {found: true, amount: "1,500", currency: "EUR", period: "per semester (non-EU, Baden-Württemberg)", eurPerYear: 3000, source: "https://www.uni-mannheim.de/tuitionfees"}

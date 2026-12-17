@@ -1,6 +1,6 @@
 // What each admissions test is, and which ones to take for the programmes on the shortlist.
 // Facts checked on 17 December 2026 against ETS, mba.com and test-provider pages.
-import {greClass} from "./readiness.mjs?v=2";
+import {greClass} from "./readiness.mjs?v=p16";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 

@@ -44,7 +44,7 @@ function defaultItems(p, profile) {
   const gre = String(p.gre || "");
   const items = [
     {key: "cv", name: "CV / résumé"},
-    {key: "sop", name: /motivation/i.test(p.documents || "") ? "Motivation letter" : "Statement of purpose", note: "Write it in Drafts with Claude, then save it here."},
+    {key: "sop", name: /motivation/i.test(p.documents || "") ? "Motivation letter" : "Statement of purpose", note: "Write it in Drafts with AI, then save it here."},
     {key: "transcripts", name: "Transcripts (with certified translation if needed)"},
     {key: "degree", name: "Degree certificate or expected-completion letter"},
     {key: "refs", name: referencesCount(p) + " reference letters", note: "Ask your referees early; most portals send them a link."}

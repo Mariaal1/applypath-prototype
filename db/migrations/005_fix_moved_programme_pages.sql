@@ -1,0 +1,6 @@
+-- Imperial moved its course pages and Columbia SIPA moved the MPA page (checked 17 Dec 2026).
+update programmes set official_url = 'https://www.imperial.ac.uk/study/courses/postgraduate-taught/finance/' where official_url = 'https://www.imperial.ac.uk/business-school/study/masters/finance/';
+update programmes set official_url = 'https://www.imperial.ac.uk/study/courses/postgraduate-taught/risk-management-financial-engineering/' where official_url = 'https://www.imperial.ac.uk/business-school/study/masters/risk-management/';
+update programmes set official_url = 'https://www.imperial.ac.uk/study/courses/postgraduate-taught/strategic-marketing/' where official_url = 'https://www.imperial.ac.uk/business-school/study/masters/strategic-marketing/';
+update programmes set official_url = 'https://www.imperial.ac.uk/study/courses/postgraduate-taught/innovation-entrepreneurship-management/' where official_url = 'https://www.imperial.ac.uk/business-school/study/masters/innovation-entrepreneurship-management/';
+update programmes set official_url = 'https://www.sipa.columbia.edu/sipa-education/bulletin/MPA' where official_url = 'https://www.sipa.columbia.edu/sipa-education/masters-programs/master-public-administration';

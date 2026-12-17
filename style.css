@@ -376,3 +376,13 @@ dd{margin:0 0 7px;color:var(--mute)}
 .auth-links{display:flex;flex-wrap:wrap;gap:.3rem 1rem;margin-top:.4rem}
 .demo-code{background:#fff6df;border-radius:10px;padding:.5rem .7rem;font-size:.9rem;margin:.4rem 0}
 .verified{color:#1d5c34;font-size:.85rem}
+.coach-brief{margin:0 0 1rem;padding:.75rem 1rem;border:1px solid var(--line, #ddd);border-radius:10px}
+.coach-brief summary{cursor:pointer;font-weight:600}
+.coach-brief textarea,.coach-brief input{width:100%;margin:.25rem 0 .5rem}
+.coach-brief input{max-width:10rem}
+.coach-criteria{list-style:none;padding-left:0}
+.coach-criteria li{margin:.3rem 0}
+.coach-criteria li.met>span:first-child{color:#1d7a46;font-weight:700}
+.coach-criteria li.unmet>span:first-child{color:#b3261e;font-weight:700}
+.coach-length{margin:.5rem 0}
+.coach-length.over{color:#b3261e}

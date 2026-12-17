@@ -61,8 +61,8 @@ erDiagram
 - `applications` — the strategy (see above), with target deadline and whether it is official.
 - `application_tasks` — completed checklist items.
 - `application_documents` — CV, transcripts, references… with status todo / in_progress / ready.
-- `essays` + `essay_interview_answers` — the statement / motivation letter, its word count, the AI's "main line", and the interview it was written from.
-- `letter_threads`, `letter_messages`, `letter_todos` — correspondence with admissions, AI summaries of replies, and to-dos taken from them.
+- `essays` + `essay_interview_answers` — the statement / motivation letter, its word count, the AI's "main line", the programme's own essay question and word limit (`official_prompt`, `word_limit`), the AI check against admission criteria (`criteria`), and the interview it was written from.
+- `letter_threads`, `letter_messages`, `letter_todos` — correspondence with admissions: an unsent draft (`status = draft`), a letter opened in the mail app (`opened`), one marked as sent (`sent`) and incoming replies with AI summaries; to-dos are taken from the replies.
 
 **Accounts**
 - `users` — email (unique), name, password hash (scrypt), plan, `email_verified`.

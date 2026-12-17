@@ -4,7 +4,7 @@
  */
 const make = (source, topics) => ({source, topics: topics.map(([title, claim, connection]) => ({title,claim,connection}))});
 export const curriculum = {
-  "imp-risk":make("https://www.imperial.ac.uk/business-school/study/masters/risk-management/",[
+  "imp-risk":make("https://www.imperial.ac.uk/study/courses/postgraduate-taught/risk-management-financial-engineering/",[
     ["Financial Statistics","The programme’s Financial Statistics teaching covers probability and statistics for finance.","I want to use that foundation to examine the assumptions behind risk estimates."],
     ["Derivatives","The published curriculum includes Derivatives.","I would like to explore how the behaviour of financial contracts affects the way their risks are measured."],
     ["Markets and Securities","The Markets and Securities module introduces markets for stocks, bonds and derivatives.","I want to understand how the features of different instruments shape the questions a risk model needs to answer."]
@@ -27,7 +27,7 @@ export const curriculum = {
     ["Asset Pricing","The published curriculum includes Asset Pricing.","I want to understand how assumptions about risk inform the way financial instruments are valued."],
     ["Financial Econometrics","Financial Econometrics introduces empirical techniques for financial economics.","I want to examine how well financial models perform when their predictions are tested against data."]
   ]),
-  "imp-fin":make("https://www.imperial.ac.uk/business-school/study/masters/finance/",[
+  "imp-fin":make("https://www.imperial.ac.uk/study/courses/postgraduate-taught/finance/",[
     ["Quantitative finance teaching","The programme combines finance theory with quantitative methods.","I would like to use quantitative tools to ask more precise questions about financial decisions."]
   ])
 };

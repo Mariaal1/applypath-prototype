@@ -1,8 +1,8 @@
-// World university directory (open Hipo list, ~10k universities) + programme lookup with Claude web search.
+// World university directory (open Hipo list, ~10k universities) + programme lookup with AI web search.
 // Programmes found this way are stored in this browser and join the catalogue like any other record.
-import {programmes, countries, tracks} from "./catalogue.mjs?v=global";
-import {index} from "./logic.mjs?v=hw3";
-import {getSample} from "./coach.mjs?v=5";
+import {programmes, countries, tracks} from "./catalogue.mjs?v=p16";
+import {index} from "./logic.mjs?v=p16";
+import {getSample} from "./coach.mjs?v=p16";
 
 const KEY = "applypath.custom.v1";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -91,11 +91,11 @@ export function addFound({university, country_code, country, web}, v, year) {
 export function mountLookup(root, {year, onAdded}) {
   let picked = null, preview = null, busy = false;
   root.innerHTML =
-    '<details class="surface lookup"><summary><strong>Can’t find your programme?</strong> Search 10,000+ universities and let Claude look it up on the official site</summary>' +
+    '<details class="surface lookup"><summary><strong>Can’t find your programme?</strong> Search 10,000+ universities and let the AI look it up on the official site</summary>' +
     '<div class="row lookup-row"><label>University<input id="lk-uni" autocomplete="off" placeholder="Start typing, e.g. Columbia, LSE, Sorbonne" role="combobox" aria-expanded="false" aria-controls="lk-list"></label>' +
     '<label>Programme<input id="lk-prog" maxlength="120" placeholder="e.g. MS in Financial Engineering"></label></div>' +
     '<ul id="lk-list" class="lookup-list" role="listbox" hidden></ul>' +
-    '<div class="actions"><button class="primary" type="button" id="lk-go">Find with Claude</button></div>' +
+    '<div class="actions"><button class="primary" type="button" id="lk-go">Find with AI</button></div>' +
     '<p class="hint" id="lk-status" role="status"></p><div id="lk-preview"></div>' +
     '<p class="hint">University list: open Hipo university-domains list. Requirements come from the programme’s official page via web search; always check the linked source.</p></details>';
   const $ = s => root.querySelector(s);
@@ -133,28 +133,28 @@ export function mountLookup(root, {year, onAdded}) {
       if (!name || !prog) { status("Enter both the university and the programme."); return; }
       const uni = picked && picked.name === name ? picked : {name, cc: "XX", country: "Other", web: ""};
       const sample = await getSample();
-      if (!sample) { status("Programme lookup needs Claude, which is available when this page is opened on claude.ai."); return; }
-      busy = true; b.disabled = true; status("Claude is searching the official site… this can take up to a minute.");
+      if (!sample) { status("Programme lookup needs the AI assistant, which is not switched on for this site yet."); return; }
+      busy = true; b.disabled = true; status("AI is searching the official site… this can take up to a minute.");
       try {
         let search = false;
         try { search = Boolean((await sample.limits?.())?.webSearch); } catch {}
         const res = await sample(lookupPrompt(uni, prog, year), {webSearch: search, modelTier: "default", cache: false});
         const v = parseJSON(res.text);
-        if (!v || v.found === false) { status("Claude could not find an official page for this programme. Check the spelling or the university’s site."); return; }
+        if (!v || v.found === false) { status("AI could not find an official page for this programme. Check the spelling or the university’s site."); return; }
         preview = toRecord(uni, prog, v, year);
         const srcs = (res.sources || []).filter(s => safeUrl(s.url)).slice(0, 4);
-        $("#lk-preview").innerHTML = '<article class="card lookup-card"><div class="meta">' + esc(uni.country + " · " + preview.city + " · " + preview.cycle) + ' · <span class="badge">Found by Claude · check source</span></div>' +
+        $("#lk-preview").innerHTML = '<article class="card lookup-card"><div class="meta">' + esc(uni.country + " · " + preview.city + " · " + preview.cycle) + ' · <span class="badge">Found by AI · check source</span></div>' +
           '<h2>' + esc(preview.degree) + '</h2><p class="school">' + esc(preview.school) + '</p><dl>' +
           [["Academic entry", preview.academics], ["GRE / GMAT", preview.gre], ["English", preview.english], ["Documents", preview.documents],
            ["Application date", preview.dates.map(d => d[0] + " · " + d[1]).join("; ") || "Not found for this intake — confirm on the source"]]
             .map(([k, x]) => '<dt>' + esc(k) + '</dt><dd>' + esc(x || "Not stated on the official page") + '</dd>').join("") + '</dl>' +
           (preview.note ? '<p class="hint">' + esc(preview.note) + '</p>' : '') +
           (preview.source ? '<p><a href="' + esc(preview.source) + '" target="_blank" rel="noopener noreferrer">Official source</a></p>' : '') +
-          (srcs.length ? '<p class="hint">Pages Claude read: ' + srcs.map(s => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.title || s.url) + '</a>').join(" · ") + '</p>' : '') +
+          (srcs.length ? '<p class="hint">Pages the AI read: ' + srcs.map(s => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.title || s.url) + '</a>').join(" · ") + '</p>' : '') +
           '<div class="actions"><button class="primary" type="button" id="lk-add">Add to catalogue and shortlist</button></div></article>';
         status("Check the details against the official source before relying on them.");
       } catch (e) {
-        status(e?.code === "rate_limited" ? "Too many requests right now. Try again in a minute." : e?.code === "not_granted" ? "Claude is not available for this page." : "The lookup did not finish. Try again.");
+        status(e?.code === "rate_limited" ? "Too many requests right now. Try again in a minute." : e?.code === "not_granted" ? "AI is not available for this page." : "The lookup did not finish. Try again.");
       } finally { busy = false; b.disabled = false; }
       return;
     }

@@ -1,5 +1,5 @@
 // Account (your email) and per-university correspondence.
-// Letters are drafted here (with Claude when available) and opened ready to send in the user's own mail service.
+// Letters are drafted here (with AI when available) and opened ready to send in the user's own mail service.
 const ACC = "applypath.account.v1", MAIL = "applypath.mail.v1";
 const read = k => { try { return JSON.parse(localStorage.getItem(k) || "{}") || {}; } catch { return {}; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -112,7 +112,7 @@ export function renderInbox(root, {programmes, sample, profile, onAccount}) {
     const items = t.items.map((i, n) => '<div class="mail mail-' + i.dir + '"><div class="mail-head"><strong>' + (i.dir === "in" ? esc(p.school) : "You") + '</strong><span>' + day(i.date) +
       (i.dir === "out" ? ' · ' + (i.status === "sent" ? "sent" : 'opened in mail <button type="button" class="text-link" data-mark="' + n + '">Mark as sent</button>') : '') + '</span></div>' +
       (i.subject ? '<p class="mail-subject">' + esc(i.subject) + '</p>' : '') + '<pre class="mail-body">' + esc(i.body) + '</pre>' +
-      (i.summary ? '<div class="mail-summary"><strong>Claude’s summary:</strong> ' + esc(i.summary) + '</div>' : '') + '</div>').join("");
+      (i.summary ? '<div class="mail-summary"><strong>AI summary:</strong> ' + esc(i.summary) + '</div>' : '') + '</div>').join("");
     const todo = t.todo.length ? '<div class="mail-todo"><h3>To do from emails</h3><ul>' + t.todo.map((x, n) => '<li><label><input type="checkbox" data-todo="' + n + '"' + (x.done ? " checked" : "") + '> ' + esc(x.text) + '</label></li>').join("") + '</ul></div>' : "";
     const prov = providers[a.provider] || providers.app;
     root.innerHTML =
@@ -120,15 +120,15 @@ export function renderInbox(root, {programmes, sample, profile, onAccount}) {
       '<div class="inbox"><ul class="threads" aria-label="Universities">' + list + '</ul><div class="thread-view">' +
       '<h2>' + esc(p.school) + '</h2><p class="hint">' + esc(p.degree) + ' · <a href="' + esc(p.source) + '" target="_blank" rel="noopener noreferrer">official page</a></p>' +
       '<div class="row contact"><label>Admissions email<input type="email" id="mail-contact" value="' + esc(t.contact) + '" placeholder="admissions@university.edu"></label>' +
-      (sample ? '<button type="button" class="secondary" id="mail-find">Find with Claude</button>' : '') + '</div>' +
+      (sample ? '<button type="button" class="secondary" id="mail-find">Find with AI</button>' : '') + '</div>' +
       '<div class="mail-list" aria-live="polite">' + (items || '<p class="hint">No letters yet. Write the first one below.</p>') + '</div>' + todo +
       '<details class="mail-compose" ' + (t.items.length ? "" : "open") + '><summary>Write to ' + esc(p.school) + '</summary>' +
       '<div class="row"><label>What about?<select id="mail-topic">' + Object.entries(topics).map(([k, v]) => '<option value="' + k + '">' + v + '</option>').join("") + '</select></label></div>' +
       '<label>Details to include <small>optional, English or Russian</small><textarea id="mail-note" rows="2" maxlength="800" placeholder="e.g. my degree is in Data Science at HSE, GPA 4.6/5"></textarea></label>' +
-      '<div class="actions"><button type="button" class="secondary" id="mail-draft">' + (sample ? "Draft with Claude" : "Draft the letter") + '</button></div>' +
-      '<label>Subject<input type="text" id="mail-subject" maxlength="160"></label><label>Letter<textarea id="mail-body" rows="9" maxlength="6000"></textarea></label>' +
+      '<div class="actions"><button type="button" class="secondary" id="mail-draft">' + (sample ? "Draft with AI" : "Draft the letter") + '</button></div>' +
+      '<label>Subject<input type="text" id="mail-subject" maxlength="160" value="' + esc(t.draft?.subject || "") + '"></label><label>Letter<textarea id="mail-body" rows="9" maxlength="6000">' + esc(t.draft?.body || "") + '</textarea></label>' +
       '<div class="actions"><button type="button" class="primary" id="mail-open">Open in ' + esc(prov.name) + '</button></div></details>' +
-      '<details class="mail-reply"><summary>Add the university’s reply</summary><p class="hint">Paste the reply from your mailbox. ' + (sample ? "Claude will summarise it and pull out what you need to do." : "") + '</p>' +
+      '<details class="mail-reply"><summary>Add the university’s reply</summary><p class="hint">Paste the reply from your mailbox. ' + (sample ? "The AI will summarise it and pull out what you need to do." : "") + '</p>' +
       '<textarea id="mail-in" rows="6" maxlength="8000"></textarea><div class="actions"><button type="button" class="secondary" id="mail-add-in">Save reply</button></div></details>' +
       '<p id="mail-status" class="hint" role="status">' + esc(msg) + '</p></div></div>';
     let changed = false;
@@ -137,8 +137,14 @@ export function renderInbox(root, {programmes, sample, profile, onAccount}) {
   };
 
   const status = s => { const el = root.querySelector("#mail-status"); if (el) el.textContent = s; };
+  // The unsent letter is kept with the conversation, so it survives a reload and moves to other devices.
+  const keepDraft = () => {
+    const subject = root.querySelector("#mail-subject")?.value || "", body = root.querySelector("#mail-body")?.value || "";
+    th(active).draft = subject || body ? {subject, body} : null; save();
+  };
   root.onchange = e => {
     if (e.target.id === "mail-contact") { th(active).contact = e.target.value.trim(); save(); }
+    if (e.target.id === "mail-subject" || e.target.id === "mail-body") keepDraft();
     if (e.target.dataset.todo !== undefined) { const x = th(active).todo[+e.target.dataset.todo]; x.done = e.target.checked; save(); }
   };
   root.onclick = async e => {
@@ -148,22 +154,22 @@ export function renderInbox(root, {programmes, sample, profile, onAccount}) {
     const p = programmes.find(x => x.id === active), t = th(active);
     if (b.dataset.mark !== undefined) { t.items[+b.dataset.mark].status = "sent"; save(); draw("Marked as sent."); return; }
     if (b.id === "mail-find" && sample) {
-      b.disabled = true; status("Claude is looking for the admissions contact on the official site…");
+      b.disabled = true; status("AI is looking for the admissions contact on the official site…");
       try {
         const limits = await sample.limits?.().catch(() => ({})) ?? {};
         const r = await sample("Find the official email address for admissions enquiries for the " + p.degree + " at " + p.school + " (programme page: " + p.source + "). Use only the university's official website. " +
           "Return JSON only: {\"email\": string or empty, \"source\": \"https URL where it is listed\"}.", {webSearch: Boolean(limits.webSearch), modelTier: "default", cache: false});
         const v = JSON.parse((String(r.text).match(/\{[\s\S]*\}/) || ["{}"])[0]);
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email || "")) { t.contact = v.email; save(); draw("Found on " + (v.source || "the official site") + ". Check it before sending."); }
-        else { b.disabled = false; status("Claude could not find a published email. Use the contact form on the official page."); }
+        else { b.disabled = false; status("AI could not find a published email. Use the contact form on the official page."); }
       } catch { b.disabled = false; status("Could not search right now. Try again."); }
       return;
     }
     if (b.id === "mail-draft") {
       const topic = root.querySelector("#mail-topic").value, note = root.querySelector("#mail-note").value.trim();
       const subj = root.querySelector("#mail-subject"), body = root.querySelector("#mail-body");
-      if (!sample) { const tpl = template(topic, p, a, note); subj.value = tpl.subject; body.value = tpl.body; return; }
-      b.disabled = true; status("Claude is drafting…");
+      if (!sample) { const tpl = template(topic, p, a, note); subj.value = tpl.subject; body.value = tpl.body; keepDraft(); return; }
+      b.disabled = true; status("AI is drafting…");
       try {
         const history = t.items.slice(-4).map(i => ({from: i.dir === "in" ? "university" : "applicant", subject: i.subject || "", text: String(i.body).slice(0, 1500)}));
         const v = await sample.json("Write a short, polite, specific email from a prospective master's applicant to a university admissions office. English, under 170 words, no flattery, one clear question or request. " +
@@ -173,8 +179,8 @@ export function renderInbox(root, {programmes, sample, profile, onAccount}) {
             published_rules: {gre: p.gre || "", english: p.english || "", academics: p.academics || ""}, previous_messages: history
           }), {modelTier: "default", cache: false});
         subj.value = String(v.subject || "").slice(0, 160); body.value = String(v.body || "");
-        status("Draft ready. Check it, then open it in your mail.");
-      } catch { const tpl = template(topic, p, a, note); subj.value = tpl.subject; body.value = tpl.body; status("Claude is not available right now, so here is a template."); }
+        keepDraft(); status("Draft ready. Check it, then open it in your mail.");
+      } catch { const tpl = template(topic, p, a, note); subj.value = tpl.subject; body.value = tpl.body; keepDraft(); status("AI is not available right now, so here is a template."); }
       b.disabled = false; return;
     }
     if (b.id === "mail-open") {
@@ -183,7 +189,7 @@ export function renderInbox(root, {programmes, sample, profile, onAccount}) {
       if (!t.contact) { status("Add the admissions email first."); root.querySelector("#mail-contact").focus(); return; }
       const prov = providers[a.provider] || providers.app;
       window.open(prov.url(a, t.contact, subject, body), "_blank", "noopener");
-      t.items.push({dir: "out", date: today(), subject, body, status: "opened"}); save();
+      t.items.push({dir: "out", date: today(), subject, body, status: "opened"}); t.draft = null; save();
       draw("Opened in " + prov.name + ". After you send it, mark it as sent.");
       return;
     }
@@ -191,7 +197,7 @@ export function renderInbox(root, {programmes, sample, profile, onAccount}) {
       const text = root.querySelector("#mail-in").value.trim();
       if (!text) { status("Paste the reply first."); return; }
       const item = {dir: "in", date: today(), body: text, seen: true};
-      t.items.push(item); save(); draw(sample ? "Saved. Claude is reading the reply…" : "Reply saved.");
+      t.items.push(item); save(); draw(sample ? "Saved. AI is reading the reply…" : "Reply saved.");
       if (!sample) return;
       try {
         const v = await sample.json("A university replied to a prospective master's applicant. Summarise the reply in one or two plain sentences and list concrete actions the applicant must take, with dates if given. " +
@@ -199,7 +205,7 @@ export function renderInbox(root, {programmes, sample, profile, onAccount}) {
         item.summary = String(v.summary || "").slice(0, 400);
         for (const x of (v.actions || []).slice(0, 6)) t.todo.push({text: String(x).slice(0, 200), done: false});
         save(); draw("Reply summarised" + ((v.actions || []).length ? " and " + v.actions.length + " to-do item(s) added." : "."));
-      } catch { draw("Reply saved. Claude could not summarise it right now."); }
+      } catch { draw("Reply saved. AI could not summarise it right now."); }
     }
   };
   draw();

@@ -1,6 +1,6 @@
-import { countries, profileCountries, programmes, tracks } from "./catalogue.mjs?v=global";
-import {englishEvidenceAfterApplication,greClass} from "./readiness.mjs?v=2";
-import {meetsLevel} from "./rankings.mjs?v=1";
+import { countries, profileCountries, programmes, tracks } from "./catalogue.mjs?v=p16";
+import {englishEvidenceAfterApplication,greClass} from "./readiness.mjs?v=p16";
+import {meetsLevel} from "./rankings.mjs?v=p16";
 
 export const index = new Map(programmes.map(p => [p.id, p]));
 export const relatedTracks = {quant:["finance","econ","data"],finance:["quant","econ"],econ:["finance","quant","policy"],data:["computing","quant"],

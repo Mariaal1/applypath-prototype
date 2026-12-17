@@ -1,9 +1,9 @@
 // UI for the server: account sign-in/sign-up and the programme database.
-import * as server from "./server.mjs?v=2";
-import {addRecord} from "./lookup.mjs?v=2";
-import {saveAccount, account, providers, guessProvider} from "./inbox.mjs?v=1";
-import {countries, tracks} from "./catalogue.mjs?v=global";
-import {relatedTracks} from "./logic.mjs?v=hw3";
+import * as server from "./server.mjs?v=p16";
+import {addRecord} from "./lookup.mjs?v=p16";
+import {saveAccount, account, providers, guessProvider} from "./inbox.mjs?v=p16";
+import {countries, tracks} from "./catalogue.mjs?v=p16";
+import {relatedTracks} from "./logic.mjs?v=p16";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 
@@ -119,14 +119,17 @@ export function mountProgrammeDb(root, {getProfile, getShortlist, addToShortlist
       p.tracks = t;
       if (!pr.countryAny && (pr.countries || []).length) p.countries = pr.countries;
       if (pr.budget === "free") p.maxTuition = 0; else if (pr.budget && pr.budget !== "any") p.maxTuition = pr.budget;
+      // Hand-checked programmes already appear in the main match list above; fees not yet known are shown and labelled.
+      p.notOrigin = "curated"; p.feeUnknown = 1;
     }
     if (q) p.q = q;
     return p;
   };
   const draw = () => {
     const sl = getShortlist();
+    if (mode === "match" && !busy && !q && !total) { root.innerHTML = ""; return; }
     root.innerHTML = '<section class="surface db-box"><h2>' + (mode === "match" ? "More programmes from the ApplyPath database" : "Search the whole database") + '</h2>' +
-      '<p class="hint">' + (mode === "match" ? "Programmes in your subject and countries" + (getProfile().budget && getProfile().budget !== "any" ? " within your budget" : "") + ". Hand-checked ones come first; the rest come from an open dataset and from other users’ AI searches — always confirm details on the official page." : "Every programme stored on the server: hand-checked, open dataset and AI-found.") + '</p>' +
+      '<p class="hint">' + (mode === "match" ? "Programmes in your subject and countries" + (getProfile().budget && getProfile().budget !== "any" ? " within your budget or with a fee not yet listed" : "") + ", beyond the hand-checked list above. They come from an open dataset and from other users’ AI searches — always confirm details on the official page." : "Every programme stored on the server: hand-checked, open dataset and AI-found.") + '</p>' +
       '<form class="db-search" role="search"><input type="search" name="q" value="' + esc(q) + '" placeholder="Search by programme, university or subject" aria-label="Search programmes"><button type="submit" class="secondary">Search</button></form>' +
       '<p class="hint db-count" aria-live="polite">' + (busy ? "Loading…" : total + " programme" + (total === 1 ? "" : "s")) + '</p>' +
       '<ul class="db-list">' + items.map(p => row(p, sl.includes(p.id))).join("") + '</ul>' +

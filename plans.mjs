@@ -8,9 +8,9 @@ export const FREE_PROGRAMMES = 2, FREE_DRAFTS = 1;
 
 export const PLANS = [
   {id: "free", name: "Free", price: "0 ₽", per: "forever",
-    items: ["Profile, matches, admission chances and rankings", "Exam guide and scholarship list", "Full plan for 2 programmes", "1 statement or motivation letter with Claude", "Letters to 2 universities"]},
+    items: ["Profile, matches, admission chances and rankings", "Exam guide and scholarship list", "Full plan for 2 programmes", "1 statement or motivation letter with AI", "Letters to 2 universities"]},
   {id: "plus", name: "Plus", price: "10 000 ₽", per: "per admission cycle", best: true,
-    items: ["Unlimited programmes on the shortlist", "Statement and letter for every programme, unlimited revisions", "Unlimited Claude searches for programmes, fees and funding", "Letters to every university with reply summaries", "Deadline reminders by email"]},
+    items: ["Unlimited programmes on the shortlist", "Statement and letter for every programme, unlimited revisions", "Unlimited AI searches for programmes, fees and funding", "Letters to every university with reply summaries", "Deadline reminders by email"]},
   {id: "mentor", name: "Plus + Mentor", price: "30 000 ₽", per: "per admission cycle", soon: true,
     items: ["Everything in Plus", "Human expert review of your CV and statements", "One 45-minute strategy call", "Priority on the strongest AI model"]}
 ];

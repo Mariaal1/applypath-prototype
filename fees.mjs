@@ -14,7 +14,7 @@ const publishedFees = {
   "duke-mem": [75, "https://masters.pratt.duke.edu/management/requirements/"],
   "ox-mafe": [75, oxfordMafe],
   "ox-mfe": [75, oxfordMfe],
-  "imp-fin": [125, "https://www.imperial.ac.uk/business-school/study/masters/finance/"],
+  "imp-fin": [125, "https://www.imperial.ac.uk/study/courses/postgraduate-taught/finance/"],
   "imp-risk": [125, imperialFees],
   "imperial-ai": [90, imperialFees],
   "imperial-innovation": [125, imperialFees],

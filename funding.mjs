@@ -1,8 +1,8 @@
-// Funding options and a free-form "find me an opportunity" search with Claude.
+// Funding options and a free-form "find me an opportunity" search with AI.
 // Scholarship facts checked on 17 December 2026 on the official pages linked below; rules change every cycle.
-import {countries, tracks, regions} from "./catalogue.mjs?v=global";
-import {addFound} from "./lookup.mjs?v=2";
-import {backgroundLabels, fieldFit, bridges} from "./readiness.mjs?v=2";
+import {countries, tracks, regions} from "./catalogue.mjs?v=p16";
+import {addFound} from "./lookup.mjs?v=p16";
+import {backgroundLabels, fieldFit, bridges} from "./readiness.mjs?v=p16";
 const CACHE = "applypath.finder.v1";
 const readCache = () => { try { return JSON.parse(localStorage.getItem(CACHE) || "{}") || {}; } catch { return {}; } };
 const writeCache = c => { try { localStorage.setItem(CACHE, JSON.stringify(c)); } catch {} };
@@ -76,13 +76,13 @@ export function renderFunding(root, {profile, sample, year, onAdded}) {
     '<a href="' + s.url + '" target="_blank" rel="noopener noreferrer">Official page</a></article>').join("");
   const q0 = defaultQuery(profile);
   root.innerHTML = '<section class="surface finder-box" aria-labelledby="finder-h"><h2 id="finder-h">Search every university, not only the catalogue</h2>' +
-    '<p class="hint">The catalogue above has 70 hand-checked programmes. Claude searches official university and scholarship sites worldwide for more that fit your profile — your subject, background, budget and countries. Edit the request to ask for anything.</p>' +
+    '<p class="hint">The catalogue above has 70 hand-checked programmes. AI searches official university and scholarship sites worldwide for more that fit your profile — your subject, background, budget and countries. Edit the request to ask for anything.</p>' +
     '<div class="finder"><textarea id="fund-q" rows="3" maxlength="600" aria-label="Your request">' + esc(q0) + '</textarea>' +
-    '<div class="actions"><button type="button" class="primary" id="fund-go"' + (sample ? "" : " disabled") + '>Search with Claude</button>' +
+    '<div class="actions"><button type="button" class="primary" id="fund-go"' + (sample ? "" : " disabled") + '>Search with AI</button>' +
     (sample ? '' : '<span class="hint">Search works when the page is opened on claude.ai, or on the website once an API key is added.</span>') + '</div>' +
     '<p id="fund-status" class="hint" role="status"></p><div id="fund-results" class="fund-results"></div></div></section>' +
     '<details class="surface funding"' + (show ? " open" : "") + '><summary><strong>Funding and free options</strong> — scholarships and tuition-free routes for your countries</summary>' +
-    (cards ? '<div class="funds">' + cards + '</div>' : '<p class="hint">No listed scholarships for these countries. Ask Claude above.</p>') +
+    (cards ? '<div class="funds">' + cards + '</div>' : '<p class="hint">No listed scholarships for these countries. Ask the AI above.</p>') +
     '<p class="hint">Rules change every cycle. Always confirm eligibility for your citizenship and country of residence on the official page.</p></details>';
 
   let found = readCache()[q0] || [];
@@ -97,7 +97,7 @@ export function renderFunding(root, {profile, sample, year, onAdded}) {
     if (b.id === "fund-go" && sample) {
       const q = root.querySelector("#fund-q").value.trim(); if (!q) return;
       const st = root.querySelector("#fund-status"), out = root.querySelector("#fund-results");
-      b.disabled = true; st.textContent = "Claude is searching official university and scholarship pages… this can take a minute.";
+      b.disabled = true; st.textContent = "AI is searching official university and scholarship pages… this can take a minute.";
       try {
         const limits = await sample.limits?.().catch(() => ({})) ?? {};
         const r = await sample("Find up to 8 real master's programmes that match this request, using official university and scholarship websites only. " +
@@ -111,7 +111,7 @@ export function renderFunding(root, {profile, sample, year, onAdded}) {
         found = (m ? JSON.parse(m[0]).results : []) || [];
         found = found.filter(x => x && x.university && x.programme).slice(0, 8);
         const c = readCache(); c[q] = found; writeCache(c);
-        drawFound(out); if (!found.length) out.innerHTML = '<p>Claude found nothing that clearly matches. Try a wider request.</p>';
+        drawFound(out); if (!found.length) out.innerHTML = '<p>AI found nothing that clearly matches. Try a wider request.</p>';
         st.textContent = found.length ? "Found " + found.length + ". Check each one on its official page." : "";
       } catch { st.textContent = "The search did not finish. Try again."; }
       b.disabled = false; return;

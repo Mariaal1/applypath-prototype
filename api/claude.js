@@ -4,7 +4,8 @@
 // Optional model overrides: GEMINI_MODEL, GEMINI_SEARCH_MODEL, CLAUDE_MODEL_COMPLEX, CLAUDE_MODEL_DEFAULT.
 const CLAUDE = {complex: process.env.CLAUDE_MODEL_COMPLEX || "claude-sonnet-5-5", default: process.env.CLAUDE_MODEL_DEFAULT || "claude-haiku-5-5"};
 // gemini-3.5-flash is on the free tier; free Google Search grounding is offered on gemini-2.5-flash (500 requests a day).
-const GEMINI = {text: process.env.GEMINI_MODEL || "gemini-3.5-flash", search: process.env.GEMINI_SEARCH_MODEL || "gemini-2.5-flash"};
+const GEMINI = {text: process.env.GEMINI_MODEL || "gemini-3.8-flash", search: process.env.GEMINI_SEARCH_MODEL || process.env.GEMINI_MODEL || "gemini-3.8-flash",
+  fallback: process.env.GEMINI_FALLBACK_MODEL || "gemini-2.5-flash"};
 const hits = new Map(); // best-effort per-IP limit (per warm instance)
 
 function provider() {
@@ -33,24 +34,39 @@ async function askClaude(prompt, tier, webSearch) {
   return {text, sources};
 }
 
-async function askGemini(prompt, tier, webSearch) {
-  const model = webSearch ? GEMINI.search : GEMINI.text;
-  const payload = {contents: [{role: "user", parts: [{text: prompt}]}], generationConfig: {maxOutputTokens: tier === "complex" ? 4096 : 2048}};
+// Thinking tokens count towards maxOutputTokens, so the limits leave room for a full statement after the model has reasoned.
+// If the configured model is unknown (renamed or retired), the call is retried once on a stable fallback model.
+async function geminiCall(model, prompt, tier, webSearch, withThinking) {
+  const generationConfig = {maxOutputTokens: tier === "complex" ? 16384 : 8192};
+  if (withThinking) generationConfig.thinkingConfig = {thinkingLevel: tier === "complex" ? "medium" : "low"};
+  const payload = {contents: [{role: "user", parts: [{text: prompt}]}], generationConfig};
   if (webSearch) payload.tools = [{google_search: {}}];
   const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
     method: "POST",
     headers: {"content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY},
     body: JSON.stringify(payload)
   });
-  const data = await r.json();
-  if (!r.ok) throw Object.assign(new Error("upstream"), {status: r.status, type: data?.error?.status});
+  const data = await r.json().catch(() => ({}));
+  return {ok: r.ok, status: r.status, data};
+}
+
+async function askGemini(prompt, tier, webSearch) {
+  let model = webSearch ? GEMINI.search : GEMINI.text;
+  let res = await geminiCall(model, prompt, tier, webSearch, true);
+  if (!res.ok && (res.status === 404 || res.status === 400)) {
+    model = GEMINI.fallback;
+    res = await geminiCall(model, prompt, tier, webSearch, false);
+  }
+  const data = res.data;
+  if (!res.ok) throw Object.assign(new Error("upstream"), {status: res.status, type: data?.error?.status});
   const cand = (data.candidates || [])[0] || {};
-  const text = (cand.content?.parts || []).map(p => p.text || "").join("").trim();
+  const text = (cand.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("").trim();
+  if (!text) throw Object.assign(new Error("empty"), {status: 502, type: cand.finishReason || data?.promptFeedback?.blockReason || "empty"});
   const sources = [];
   for (const c of cand.groundingMetadata?.groundingChunks || []) {
     const url = c.web?.uri; if (url && !sources.some(s => s.url === url)) sources.push({url, title: c.web?.title || url});
   }
-  return {text, sources};
+  return {text, sources, truncated: cand.finishReason === "MAX_TOKENS"};
 }
 
 module.exports = async (req, res) => {

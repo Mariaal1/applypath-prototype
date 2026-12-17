@@ -1,4 +1,4 @@
-// GET  /api/programmes?q=&countries=UK,DE&tracks=data,computing&maxTuition=0&origin=&limit=20&offset=0
+// GET  /api/programmes?q=&countries=UK,DE&tracks=data,computing&maxTuition=0&feeUnknown=1&origin=&notOrigin=curated&limit=20&offset=0
 // POST /api/programmes  (signed in) — save a programme found by AI search so everyone can find it later.
 const {db, ensureSchema, currentUser, body, send, limited} = require("./_lib");
 
@@ -38,8 +38,11 @@ module.exports = async (req, res) => {
       if (q) { args.push("%" + q.toLowerCase() + "%"); where.push("(lower(p.title) like $" + args.length + " or lower(u.name) like $" + args.length + ")"); }
       if (countries.length) { args.push(countries); where.push("u.country_code = any($" + args.length + ")"); }
       if (tracks.length) { args.push(tracks); where.push("p.subject_code = any($" + args.length + ")"); }
-      if (maxT !== null && maxT !== "" && !isNaN(Number(maxT))) { args.push(Number(maxT)); where.push("p.tuition_eur_year is not null and p.tuition_eur_year <= $" + args.length); }
+      const feeUnknown = u.searchParams.get("feeUnknown") === "1";
+      if (maxT !== null && maxT !== "" && !isNaN(Number(maxT))) { args.push(Number(maxT)); where.push("(" + (feeUnknown ? "p.tuition_eur_year is null or " : "p.tuition_eur_year is not null and ") + "p.tuition_eur_year <= $" + args.length + ")"); }
       if (origin) { args.push(origin); where.push("p.origin = $" + args.length); }
+      const notOrigin = u.searchParams.get("notOrigin");
+      if (notOrigin) { args.push(notOrigin); where.push("p.origin <> $" + args.length); }
       const w = where.length ? " where " + where.join(" and ") : "";
       const total = await db().query("select count(*)::int as n from programmes p join universities u on u.id = p.university_id" + w, args);
       args.push(limit, offset);

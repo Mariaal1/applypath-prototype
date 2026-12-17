@@ -1,21 +1,21 @@
-import {countries,profileCountries,programmes,tracks,regions} from "./catalogue.mjs?v=global";
-import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile} from "./logic.mjs?v=hw3";
-import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=sop2";
-import {feeScenario,feeMoney} from "./fees.mjs?v=nav4";
-import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=2";
-import {getSample,getDictation,mountCoach,savedDraft} from "./coach.mjs?v=5";
-import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=1";
-import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=2";
-import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=1";
-import {renderFunding,autoSearch} from "./funding.mjs?v=1";
-import {renderExamAdvice} from "./exams.mjs?v=1";
-import {mountAccount,renderInbox,inboxCount,account,saveAccount} from "./inbox.mjs?v=1";
-import * as server from "./server.mjs?v=2";
-import {mountServerAccount,mountProgrammeDb} from "./dbui.mjs?v=2";
-import {openPlans,canShortlist,canWrite,markWritten,plan,isPaid,FREE_PROGRAMMES} from "./plans.mjs?v=1";
-import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=1";
+import {countries,profileCountries,programmes,tracks,regions} from "./catalogue.mjs?v=p16";
+import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile} from "./logic.mjs?v=p16";
+import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=p16";
+import {feeScenario,feeMoney} from "./fees.mjs?v=p16";
+import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=p16";
+import {getSample,getDictation,mountCoach,savedDraft} from "./coach.mjs?v=p16";
+import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=p16";
+import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=p16";
+import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=p16";
+import {renderFunding,autoSearch} from "./funding.mjs?v=p16";
+import {renderExamAdvice} from "./exams.mjs?v=p16";
+import {mountAccount,renderInbox,inboxCount,account,saveAccount} from "./inbox.mjs?v=p16";
+import * as server from "./server.mjs?v=p16";
+import {mountServerAccount,mountProgrammeDb} from "./dbui.mjs?v=p16";
+import {openPlans,canShortlist,canWrite,markWritten,plan,isPaid,FREE_PROGRAMMES} from "./plans.mjs?v=p16";
+import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=p16";
 loadCustomProgrammes();
-import {curriculum,sampleLetter,interviewQuestions,notesOnlyEssays,prepareInterviewDraft,composeInterviewDraft,sopFollowUpPrompt,readSopFollowUp,sopDraftPrompts,composeAssistedSop} from "./letter.mjs?v=interview2";
+import {curriculum,sampleLetter,interviewQuestions,notesOnlyEssays,prepareInterviewDraft,composeInterviewDraft,sopFollowUpPrompt,readSopFollowUp,sopDraftPrompts,composeAssistedSop} from "./letter.mjs?v=p16";
 
 const $ = id => document.getElementById(id);
 const sections = ["profile","match","catalogue","plan","drafts","docs","inbox"];
@@ -174,7 +174,7 @@ function renderSwitchNote() {
   if (fit==="switch") note.textContent="You’re changing field: "+from+". ApplyPath keeps programmes that accept other backgrounds and shows the courses to prove: "+prerequisites[pr.track]+".";
   if (fit==="hard") note.textContent="You’re changing field: "+from+". Most "+(tracks[pr.track]||"")+" master’s require a bachelor’s in the field ("+prerequisites[pr.track]+
     "), so standard programmes are marked “Eligibility risk”. Look for conversion master’s"+(bridges(pr.track,pr.background)?" or bridge programmes such as "+bridges(pr.track,pr.background):"")+
-    " — Claude’s search on the Matches page asks for them — or take accredited courses first.";
+    " — the AI search on the Matches page asks for them — or take accredited courses first.";
 }
 const blockOpen = new Set();
 function optText(name) { return [...profileForm.elements[name].options].find(o=>o.value===state.profile[name])?.textContent ?? ""; }
@@ -316,7 +316,7 @@ function overview(p, reason) {
   const chanceNote = ch?'<p class="chance-note">Chance is a rough range from typical admit rates at this level and your GPA, tests, background and experience — not official data.'+(ch.lifts.length?' Would raise it: '+safe(ch.lifts.join(", "))+'.':'')+'</p>':'';
   const fee = '<p class="fee-line"><strong>Tuition:</strong> '+(t?safe(tuitionText(p.id))+(over?' <strong class="over">Over your budget</strong>':over===false?' <span class="fits">Within budget</span>':'')+
       (t.source?' · <a href="'+safe(t.source)+'" target="_blank" rel="noopener noreferrer">source</a>':''):
-      'not checked yet'+(coachSample?' <button type="button" class="text-link" data-tuition="'+p.id+'">Check with Claude</button>':''))+'</p>';
+      'not checked yet'+(coachSample?' <button type="button" class="text-link" data-tuition="'+p.id+'">Check with AI</button>':''))+'</p>';
   const date = next?safe(dateLabel(next.date)+(next.official?" · published round":" · your target")):"Confirm a round for your intake";
   return '<article class="card" data-selected="'+selected+'"><div class="meta">'+safe(countries[p.country]+" · "+p.city+" · "+p.cycle)+'</div><h2>'+safe(p.degree)+'</h2><p class="school">'+safe(p.school)+'</p>'+level+'<p class="match">'+safe(reason)+'</p>'+readyBox(p,!!next)+fee+
     '<p class="fee-line"><strong>Apply by:</strong> '+date+'</p>'+
@@ -363,8 +363,8 @@ function renderMatch() {
     (!pr.grades && !pr.gpa && pr.rankMax==="any" && pr.budget==="any" ? '<p class="hint">Add your grades, the level you’re aiming for and a budget to sharpen the list. <button type="button" class="text-link" data-edit-level>Set level and budget</button></p>' :
       '<p class="hint">Level: '+safe(pr.rankMax==="any"?"any":"top "+pr.rankMax+" in "+(pr.rankSource==="ft"?rankingSources.ft.short:pr.rankSource==="either"?"QS 2027 or FT MiF 2026":rankingSources.qs.short))+
       (pr.budget==="free"?' · free or fully funded only':pr.budget!=="any"?' · budget up to €'+Number(pr.budget).toLocaleString("en-GB")+' a year':'')+' <button type="button" class="text-link" data-edit-level>Change</button></p>')+
-    (pr.budget==="free" ? '<p class="hint"><strong>Free only:</strong> most programmes below charge tuition unless you win a scholarship. Use “Search with Claude” above for tuition-free and fully funded programmes, and check fees here to hide paid ones.</p>' : '')+
-    (pr.budget!=="any" && unchecked && coachSample ? '<p class="hint">'+unchecked+' programme'+(unchecked>1?'s':'')+' without a checked fee. <button type="button" class="secondary" id="check-all-tuition">Check tuition for these with Claude</button></p>':'')+
+    (pr.budget==="free" ? '<p class="hint"><strong>Free only:</strong> most programmes below charge tuition unless you win a scholarship. Use “Search with AI” above for tuition-free and fully funded programmes, and check fees here to hide paid ones.</p>' : '')+
+    (pr.budget!=="any" && unchecked && coachSample ? '<p class="hint">'+unchecked+' programme'+(unchecked>1?'s':'')+' without a checked fee. <button type="button" class="secondary" id="check-all-tuition">Check tuition for these with AI</button></p>':'')+
     (overList.length?'<p class="hint">'+overList.length+' over your budget '+(state.showOverBudget?'shown':'hidden')+'. <button type="button" class="text-link" id="toggle-over">'+(state.showOverBudget?'Hide them':'Show them')+'</button></p>':'')+
     (state.matchState && total<6?'<p class="hint">Only '+total+' in the catalogue for these choices. Widen the level or countries, or <button type="button" class="text-link" id="go-lookup">search 10,000+ universities</button>.</p>':'');
   $("match-info").hidden = state.matchState === "";
@@ -642,7 +642,7 @@ function syncDraftForm(focusInterview=false) {
   $("coach-body").hidden=!useCoach;
   $("interview-body").hidden=useCoach;
   if (useCoach && !canWrite(programme.id)) {
-    $("coach-body").innerHTML='<div class="locked"><h3>Your free statement is used</h3><p>The Free plan includes one statement or motivation letter with Claude. With Plus you get one for every programme on your list, with unlimited revisions.</p><button type="button" class="primary" data-plans>See plans</button></div>';
+    $("coach-body").innerHTML='<div class="locked"><h3>Your free statement is used</h3><p>The Free plan includes one statement or motivation letter with AI. With Plus you get one for every programme on your list, with unlimited revisions.</p><button type="button" class="primary" data-plans>See plans</button></div>';
     $("sample-letter").hidden=true; $("draft-submit").hidden=true;
     return;
   }
@@ -650,12 +650,14 @@ function syncDraftForm(focusInterview=false) {
     $("sample-letter").hidden=true;
     $("draft-submit").hidden=true;
     $("draft-download").hidden=true;
-    $("interview-title").textContent="Interview with Claude";
-    document.querySelector("#drafts .intro p").textContent="Tell Claude about yourself by voice or text. It asks follow-up questions, writes a draft from your answers only, and explains what it put in and left out.";
+    $("interview-title").textContent="Interview with the AI coach";
+    document.querySelector("#drafts .intro p").textContent="Tell the AI coach about yourself by voice or text. It asks follow-up questions, writes a draft from your answers only, and explains what it put in and left out.";
     const opt=name=>[...profileForm.elements[name].options].find(o=>o.value===state.profile[name])?.textContent??"";
     mountCoach($("coach-body"),coachSample,{programme,profile:state.profile,kind,notesOnly:Boolean(policy),
       topics:(curriculum[programme.id]?.topics??[]).map(t=>t.title),
-      labels:{track:tracks[state.profile.track]??"",background:opt("background"),test:opt("test"),english:opt("english")},
+      labels:{track:tracks[state.profile.track]??"",background:opt("background"),test:opt("test"),english:opt("english"),
+        programmeTrack:tracks[programme.track||state.profile.track]??"",
+        fieldChange:["switch","hard"].includes(fieldFit(programme.track||state.profile.track,state.profile.background)),prerequisites:prerequisites[programme.track||state.profile.track]??""},
       setDraft:(text,mode)=>{setDraft(text,mode);}, onDraft:()=>markWritten(programme.id)});
     $("interview-body").replaceChildren();
     return;
@@ -1204,5 +1206,6 @@ getSample().then(sample=>{
   if (sample && ["inbox","match","catalogue"].includes(state.active)) show(state.active,false);
 });
 const linkStage=location.hash.slice(1);
+syncProfile();
 show(sections.includes(linkStage)?linkStage:sections.includes(saved.stage)?saved.stage:"profile",false);
 window.addEventListener("hashchange",()=>show(location.hash.slice(1)));

@@ -19,7 +19,7 @@ export function draftSopLocally(prompts, update=()=>{}) {
 }
 
 function throughWorker(input, update, mode="generate") {
-  modelWorker ??= new Worker(new URL("./model-worker.mjs?v=sop2", import.meta.url),{type:"module"});
+  modelWorker ??= new Worker(new URL("./model-worker.mjs?v=p16", import.meta.url),{type:"module"});
   return new Promise((resolve,reject)=>{
     const id = ++requestId;
     const clear = () => {

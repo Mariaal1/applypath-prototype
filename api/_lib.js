@@ -215,20 +215,26 @@ async function materialize(userId, data) {
       for (const kind of ["sop", "motivation", "notes"]) {
         const s = coach[id + ":" + kind];
         if (!s || (!s.draft && !(s.turns || []).length)) continue;
-        const e = await client.query("insert into essays (application_id, kind, current_text, word_count, angle) values ($1,$2,$3,$4,$5) returning id",
-          [appId, kind, s.draft || null, s.draft ? String(s.draft).split(/\s+/).filter(Boolean).length : null, s.reasoning?.angle || null]);
+        const limit = Number(s.brief?.words);
+        const e = await client.query("insert into essays (application_id, kind, current_text, word_count, angle, official_prompt, word_limit, criteria) values ($1,$2,$3,$4,$5,$6,$7,$8::jsonb) returning id",
+          [appId, kind, s.draft || null, s.draft ? String(s.draft).split(/\s+/).filter(Boolean).length : null, s.reasoning?.angle || null,
+           String(s.brief?.prompt || "").trim().slice(0, 2000) || null, limit >= 100 && limit <= 3000 ? Math.round(limit) : null,
+           Array.isArray(s.reasoning?.criteria) && s.reasoning.criteria.length ? JSON.stringify(s.reasoning.criteria.slice(0, 8)) : null]);
         for (const [n, t] of (s.turns || []).entries())
           await client.query("insert into essay_interview_answers (essay_id, position, question, answer) values ($1,$2,$3,$4)", [e.rows[0].id, n + 1, String(t.q || ""), t.a || null]);
       }
 
       await client.query("delete from letter_threads where application_id = $1", [appId]);
       const th = mail?.[id];
-      if (th && ((th.items || []).length || th.contact)) {
+      if (th && ((th.items || []).length || th.contact || th.draft)) {
         const t = await client.query("insert into letter_threads (application_id, admissions_email) values ($1,$2) returning id", [appId, th.contact || null]);
         for (const m of th.items || [])
           await client.query("insert into letter_messages (thread_id, direction, status, sent_on, subject, body, ai_summary) values ($1,$2,$3,$4,$5,$6,$7)",
-            [t.rows[0].id, m.dir === "in" ? "incoming" : "outgoing", m.dir === "in" ? null : (m.status === "sent" ? "sent" : "draft"),
+            [t.rows[0].id, m.dir === "in" ? "incoming" : "outgoing", m.dir === "in" ? null : (m.status === "sent" ? "sent" : "opened"),
              /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") ? m.date : null, m.subject || null, String(m.body || ""), m.summary || null]);
+        if (th.draft && (th.draft.subject || th.draft.body))
+          await client.query("insert into letter_messages (thread_id, direction, status, subject, body) values ($1,'outgoing','draft',$2,$3)",
+            [t.rows[0].id, String(th.draft.subject || "").slice(0, 300) || null, String(th.draft.body || "")]);
         for (const td of th.todo || []) await client.query("insert into letter_todos (thread_id, text, done) values ($1,$2,$3)", [t.rows[0].id, String(td.text || ""), Boolean(td.done)]);
       }
     }
