@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f4f6f1">
   <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
   <title>ApplyPath · Graduate admissions planner</title>
-  <link rel="stylesheet" href="./style.css?v=pol12">
+  <link rel="stylesheet" href="./style.css?v=db14">
   <script src="./claude-shim.js"></script>
-  <script type="module" src="./app.mjs?v=pol12"></script>
+  <script type="module" src="./app.mjs?v=db14"></script>
 </head>
 <body>
   <header class="mast">
@@ -149,6 +149,7 @@
         <div id="match-extra" class="match-extra"></div>
         <div id="funding"></div>
         <div id="match-cards" class="cards"></div>
+        <div id="db-matches"></div>
         <div id="match-dock" class="dock" hidden><span id="match-selection"></span><button type="button" data-stage="plan" id="match-to-plan" class="primary">Build my plan</button></div>
       </section>
       <section id="catalogue" class="view" aria-labelledby="catalogue-title" hidden>
@@ -157,6 +158,7 @@
           <h1 id="catalogue-title" tabindex="-1">Where you fit and what you still need</h1>
           <p>Each programme shows how ready you are today and what you still need, based on your answers and its published rules. Shortlist the ones you want to plan for.</p>
         </div>
+        <div id="db-catalogue"></div>
         <div id="lookup"></div>
         <div class="filters" aria-label="Catalogue filters">
           <label>Search<input id="search" type="search" placeholder="University, programme or city"></label>

@@ -69,7 +69,10 @@ export function openPlans(ctx = {}) {
     const b = e.target.closest("button"); if (!b) return;
     if (b.classList.contains("plans-close")) dlg.close();
     if ("back" in b.dataset) draw("plans");
-    if (b.dataset.choose) { (ctx.account?.() || {}).email ? draw("pay") : draw("signup"); }
+    if (b.dataset.choose) {
+      if (ctx.needsAccount?.()) { dlg.close(); ctx.openAccount?.("Create a free account first — your plan is tied to it."); return; }
+      (ctx.account?.() || {}).email ? draw("pay") : draw("signup");
+    }
     if (b.id === "pl-signup") {
       const email = dlg.querySelector("#pl-email").value.trim(), name = dlg.querySelector("#pl-name").value.trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { draw("signup", "Enter a valid email address."); return; }

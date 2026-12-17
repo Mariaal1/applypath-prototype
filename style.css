@@ -359,3 +359,16 @@ dd{margin:0 0 7px;color:var(--mute)}
 .card-more dl{margin-top:.4rem}
 .coach-history{margin:.5rem 0;border:1px solid var(--line);border-radius:10px;padding:.5rem .75rem}
 .coach-history summary{cursor:pointer;font-weight:600;color:#125d4a}
+
+.auth-form label{display:flex;flex-direction:column;gap:.25rem;margin:.45rem 0}
+.acc-mail{display:flex;flex-direction:column;gap:.25rem;margin:.5rem 0;font-size:.9rem}
+.db-box{margin:1rem 0;padding:1rem}
+.db-box h2{font-size:1.1rem;margin:0 0 .3rem}
+.db-search{display:flex;gap:.5rem;margin:.5rem 0}
+.db-search input{flex:1}
+.db-list{list-style:none;margin:.4rem 0;padding:0;display:flex;flex-direction:column;gap:.4rem}
+.db-row{display:flex;justify-content:space-between;gap:.75rem;align-items:center;border:1px solid var(--line);border-radius:10px;padding:.55rem .75rem;background:var(--paper,#fff)}
+.db-row div:first-child{display:flex;flex-direction:column;gap:.1rem;min-width:0}
+.db-row span{font-size:.9rem}.db-row small{font-size:.78rem;color:var(--mute)}
+.db-actions{display:flex;gap:.6rem;align-items:center;flex:none}
+@media(max-width:690px){.db-row{flex-direction:column;align-items:flex-start}}

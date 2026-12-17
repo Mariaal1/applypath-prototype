@@ -3,13 +3,15 @@ import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,avai
 import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=sop2";
 import {feeScenario,feeMoney} from "./fees.mjs?v=nav4";
 import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=2";
-import {getSample,getDictation,mountCoach} from "./coach.mjs?v=5";
+import {getSample,getDictation,mountCoach,savedDraft} from "./coach.mjs?v=5";
 import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=1";
 import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=2";
 import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=1";
 import {renderFunding,autoSearch} from "./funding.mjs?v=1";
 import {renderExamAdvice} from "./exams.mjs?v=1";
 import {mountAccount,renderInbox,inboxCount,account,saveAccount} from "./inbox.mjs?v=1";
+import * as server from "./server.mjs?v=1";
+import {mountServerAccount,mountProgrammeDb} from "./dbui.mjs?v=1";
 import {openPlans,canShortlist,canWrite,markWritten,plan,isPaid,FREE_PROGRAMMES} from "./plans.mjs?v=1";
 import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=1";
 loadCustomProgrammes();
@@ -269,6 +271,7 @@ function show(stage, focus = true) {
   if (stage==="match") {
     renderMatch();
     renderFundingPanel();
+    $("db-matches").refresh?.();
     if (!state.matchState) {
       if (!matchForm.elements.query.value.trim()) matchForm.elements.query.value=profileRequest(state.profile);
       if (!busy) matchForm.requestSubmit();
@@ -343,6 +346,7 @@ function renderFundingPanel() {
   renderFunding($("funding"),{profile:state.profile,sample:coachSample,year:state.profile.year||"2027",onAdded:p=>{
     if (!state.shortlist.includes(p.id) && !canShortlist(state.shortlist.length)) { showPlans("Saved to the catalogue. The Free plan covers "+FREE_PROGRAMMES+" programmes on your shortlist — upgrade to add more."); renderMatch(); return; }
     if (!state.shortlist.includes(p.id)) state.shortlist=[...state.shortlist,p.id];
+    server.shareProgramme(p);
     $("count-nav").textContent=programmes.length; persist(); renderMatch(); syncPhase(); }});
   autoSearch($("funding"));
 }
@@ -634,6 +638,7 @@ function syncDraftForm(focusInterview=false) {
   syncEmailLink();
   if (policy) $("essay-policy").innerHTML='This programme asks you to write the admissions essay yourself. Use the interview to collect your own notes. <a href="'+policy+'" target="_blank" rel="noopener noreferrer">Read the official essay instructions</a>.';
   const useCoach = essay && Boolean(coachSample);
+  if (essay && !useCoach) { const sd=savedDraft(programme.id,kind,Boolean(policy)); if (sd) setDraft(sd,(kind==="sop"?"Statement of purpose":"Motivation letter")+" · saved draft"); }
   $("coach-body").hidden=!useCoach;
   $("interview-body").hidden=useCoach;
   if (useCoach && !canWrite(programme.id)) {
@@ -1129,11 +1134,26 @@ $("count-nav").textContent=programmes.length;
 mountLookup($("lookup"),{year:state.profile.year||"2027",onAdded:p=>{
   if (!state.shortlist.includes(p.id) && !canShortlist(state.shortlist.length)) { showPlans("Saved to the catalogue. The Free plan covers "+FREE_PROGRAMMES+" programmes on your shortlist — upgrade to add more."); $("count-nav").textContent=programmes.length; renderCatalogue(); return; }
   if (!state.shortlist.includes(p.id)) state.shortlist=[...state.shortlist,p.id];
+  server.shareProgramme(p);
   $("count-nav").textContent=programmes.length;
   persist(); renderCatalogue();
 }});
+function addToShortlistRec(p) {
+  if (state.shortlist.includes(p.id)) return false;
+  if (!canShortlist(state.shortlist.length)) { showPlans("The Free plan covers "+FREE_PROGRAMMES+" programmes with a full plan. Most applicants apply to 4–6 — upgrade to add more."); return false; }
+  state.shortlist=[...state.shortlist,p.id]; state.planProgramme=p.id;
+  $("count-nav").textContent=programmes.length; persist(); syncPlanUI(); syncPhase();
+  if (state.active==="match") renderMatch(); else if (state.active==="catalogue") renderCatalogue();
+  return true;
+}
+function openAccountWith(message) { setTimeout(()=>openAccountNow(message),0); }
+function openAccountNow(message) {
+  toggleAccount(true);
+  const sw=$("account").querySelector("#auth-switch"); if (sw && /Create/.test(sw.textContent)) sw.click();
+  const m=$("account").querySelector(".auth-msg"); if (m && message) m.textContent=message;
+}
 function showPlans(reason) {
-  openPlans({reason,account,saveAccount:(n,e)=>{ saveAccount(n,e); $("account").renderAccount?.(); syncAccountButton(); },
+  openPlans({reason,account,needsAccount:()=>server.online() && !server.user(),openAccount:openAccountWith,saveAccount:(n,e)=>{ saveAccount(n,e); $("account").renderAccount?.(); syncAccountButton(); },
     onUpgrade:()=>{ syncAccountButton(); $("account").renderAccount?.(); syncPlanUI(); if (state.active) show(state.active,false); }});
 }
 function syncPlanUI() {
@@ -1161,9 +1181,19 @@ function toggleAccount(open) {
   if (open) ($("account-pop").querySelector("input,button")||$("account-pop")).focus();
 }
 $("account-btn").addEventListener("click",()=>toggleAccount($("account-pop").hidden));
-document.addEventListener("click",e=>{ if (!$("account-pop").hidden && !e.target.closest("#account-menu")) toggleAccount(false);
+document.addEventListener("click",e=>{ if (!$("account-pop").hidden && e.target.isConnected && !e.target.closest("#account-menu")) toggleAccount(false);
   if (e.target.closest("[data-close-account]")) toggleAccount(false); });
 document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("account-pop").hidden) { toggleAccount(false); $("account-btn").focus(); } });
+server.detect().then(info=>{
+  if (!info.db) return;
+  mountServerAccount($("account"),{onChange:()=>{ syncAccountButton(); },onPlans:()=>{ toggleAccount(false); showPlans(""); },planLabel:()=>isPaid()?"Plus":"Free"});
+  server.onSyncStatus(s=>{ const n=document.getElementById("sync-note"); if (n) n.textContent = s==="saving"?"Saving to your account…":s==="saved"?"All changes saved to your account.":"Could not save — check your connection."; });
+  if (info.user) { server.startSync(); const a=account(); if (a.email!==info.user.email) saveAccount(info.user.name,info.user.email); }
+  syncAccountButton();
+  const opts={getProfile:()=>state.profile,getShortlist:()=>state.shortlist,addToShortlist:addToShortlistRec};
+  mountProgrammeDb($("db-matches"),{...opts,mode:"match"});
+  mountProgrammeDb($("db-catalogue"),{...opts,mode:"all"});
+});
 mountAccount($("account"),what=>{ if (what==="plans") { toggleAccount(false); showPlans(""); return; } syncAccountButton(); if (state.active==="inbox") show("inbox",false); });
 syncAccountButton();
 artifactDownloads();

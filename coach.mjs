@@ -36,6 +36,10 @@ let sessions = load();
 const persist = () => { try { localStorage.setItem(storeKey, JSON.stringify(sessions)); } catch {} };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+export function savedDraft(programmeId, kind, notesOnly) {
+  const s = sessions[programmeId + ":" + (notesOnly ? "notes" : kind)];
+  return s && s.draft ? s.draft : "";
+}
 function session(id) {
   sessions[id] ??= {turns: [], question: null, why: "", enough: false, draft: ""};
   return sessions[id];

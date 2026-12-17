@@ -68,6 +68,14 @@ function toRecord(uni, typed, v, year) {
   });
 }
 
+// Adds a ready-made programme record (e.g. from the server database) to the catalogue and this browser.
+export function addRecord(rec) {
+  const r = Object.freeze({...rec, custom: true});
+  if (!custom.some(x => x.id === r.id)) { custom.push(r); persist(); }
+  addToCatalogue(r);
+  return index.get(r.id) || r;
+}
+
 // Adds a programme found elsewhere (e.g. the funding finder). Returns the catalogue record.
 export function addFound({university, country_code, country, web}, v, year) {
   let cc = String(country_code || "").toUpperCase().slice(0, 2);
