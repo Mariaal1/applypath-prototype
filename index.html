@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f4f6f1">
   <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
   <title>ApplyPath · Graduate admissions planner</title>
-  <link rel="stylesheet" href="./style.css?v=p27">
+  <link rel="stylesheet" href="./style.css?v=p28">
   <script src="./claude-shim.js?v=p17"></script>
-  <script type="module" src="./app.mjs?v=p27"></script>
+  <script type="module" src="./app.mjs?v=p28"></script>
 </head>
 <body>
   <header class="mast">
@@ -98,6 +98,7 @@
         </div>
         <div class="choice-toolbar">
           <div class="choice-preferences">
+            <strong class="choice-preferences-label">Saved preferences</strong>
             <p id="choice-preferences"></p>
           </div>
           <button type="button" data-stage="plan" id="to-plan" class="primary">Build my plan</button>
@@ -145,14 +146,14 @@
         </details>
         <p class="switch-note" id="switch-note" hidden></p>
         <div class="choice-views" role="group" aria-label="Programme list">
-          <button type="button" data-programme-view="recommended" aria-pressed="false">Recommended</button>
           <button type="button" data-programme-view="all" aria-pressed="false">All programmes</button>
+          <button type="button" data-programme-view="recommended" aria-pressed="false">Recommended</button>
           <button type="button" data-programme-view="shortlist" aria-pressed="false">Shortlist <span id="selection-count"></span></button>
         </div>
         <div class="filters choice-filters" aria-label="Programme filters">
           <label>Search<input id="search" type="search" placeholder="University, programme or city"></label>
           <label>Country<select id="country"><option value="all">All countries</option></select></label>
-          <label>Subject<select id="track"><option value="all">All subjects</option></select></label>
+          <label>Subject<select id="track"><option value="all" id="subject-any">All subjects</option></select></label>
           <button type="button" class="secondary choice-ai" id="choice-ai-toggle" aria-expanded="false" aria-controls="choice-ai-panel">AI search</button>
         </div>
         <div id="choice-ai-panel" class="choice-tools" role="region" aria-label="AI programme search" hidden>

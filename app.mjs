@@ -20,7 +20,6 @@ import {curriculum,sampleLetter,interviewQuestions,notesOnlyEssays,prepareInterv
 const $ = id => document.getElementById(id);
 const sections = ["profile","catalogue","plan","drafts","docs","inbox"];
 const PAGE_SIZE = 12;
-const programmeViews = ["recommended", "all", "shortlist"];
 const interviewSessions = new Map();
 let coachSample = null;
 let draftRevision = 0;
@@ -38,7 +37,7 @@ const state = {
   deadlines:saved.deadlines ?? {},
   completed:Array.isArray(saved.completed)?saved.completed:[],
   active:"profile", matchResults:[],
-  programmeView:programmeViews.includes(saved.programmeView) ? saved.programmeView : (saved.profileComplete ?? hasLegacyProfile) ? "recommended" : "all",
+  programmeView:"all",
   visibleProgrammes:PAGE_SIZE,
   planProgramme:saved.planProgramme==="all" || index.has(saved.planProgramme) ? saved.planProgramme : null,
   milestones:saved.milestones ?? {}, feeLimits:saved.feeLimits ?? {}, feeEstimates:saved.feeEstimates ?? {},
@@ -113,7 +112,7 @@ function persist() {
   try {
     localStorage.setItem(storageKey,JSON.stringify({
       profile:state.profile,shortlist:state.shortlist,deadlines:state.deadlines,completed:state.completed,stage:state.active,
-      profileComplete:state.profileComplete,programmeView:state.programmeView,
+      profileComplete:state.profileComplete,
       planProgramme:state.planProgramme,milestones:state.milestones,feeLimits:state.feeLimits,
       feeEstimates:state.feeEstimates,feeDeferred:state.feeDeferred
     }));
@@ -292,8 +291,7 @@ function refreshRecommendations() {
 
 function preferenceText(profile) {
   const selected = profile.countries || [];
-  const where = profile.countryAny || !selected.length ? "All destinations" : selected.length>3
-    ? selected.length + " countries" : selected.map(id=>countries[id]||id).join(", ");
+  const where = profile.countryAny || !selected.length ? "All destinations" : selected.map(id=>countries[id]||id).join(", ");
   const budget = profile.budget === "free" ? "Free or fully funded" : profile.budget !== "any"
     ? "Up to €" + Number(profile.budget).toLocaleString("en-GB") + " per year" : "";
   return [profile.interest?.trim() || tracks[profile.track] || "All subjects",where,profile.year+" entry",budget].filter(Boolean).join(" · ");
@@ -315,8 +313,11 @@ function renderCatalogue() {
   $("selection-count").textContent = "("+state.shortlist.length+")";
   $("to-plan").disabled = !state.shortlist.length;
   document.querySelectorAll(".choice-views [data-programme-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.programmeView===view)));
-  $("rank-status").textContent = view === "recommended" ? "Based on your profile and published requirements." :
-    view === "shortlist" ? "Saved programmes appear in your application plan." : "Browse the full catalogue or narrow your search.";
+  $("country").options[0].textContent = view==="all" ? "All countries" : "Any country in this list";
+  $("subject-any").textContent = view==="all" ? "All subjects" : "Any subject in this list";
+  $("rank-status").textContent = view === "recommended" ? "This list uses your saved preferences even when the search field is empty. Choose All programmes to browse the full catalogue." :
+    view === "shortlist" ? "Saved programmes appear in your application plan." :
+    "Search the full catalogue. Your saved preferences do not limit this list.";
   const unchecked=filtered.filter(({p})=>!tuitionOf(p.id)).length;
   $("match-extra").innerHTML = (excluded.length ? '<p class="hint">'+excluded.length+' over your budget '+(state.showOverBudget?'shown':'hidden')+'. <button type="button" class="text-link" id="toggle-over">'+(state.showOverBudget?'Hide them':'Show them')+'</button></p>' : '') +
     (view === "recommended" && state.profile.budget!=="any" && unchecked && coachSample ? '<p class="hint">'+unchecked+' with tuition to check. <button type="button" class="text-link" id="check-all-tuition">Check tuition with AI</button></p>':'');
@@ -772,7 +773,7 @@ profileForm.addEventListener("submit",event=>{
   event.preventDefault();
   saveBackground();
   state.profileComplete=true;
-  setProgrammeView("recommended",true);
+  setProgrammeView("all",true);
   show("catalogue");
   if (state.profile.track==="explore" && !state.profile.interest.trim()) $("programme-preferences").open=true;
 });

@@ -390,6 +390,7 @@ dd{margin:0 0 7px;color:var(--mute)}
 .choice-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0 0 16px;padding:12px 0;border-block:1px solid var(--line)}
 .choice-toolbar .primary{flex-shrink:0}
 .choice-preferences{min-width:0}
+.choice-preferences-label{display:block;font-size:.82rem;margin-bottom:3px}
 .choice-preferences p{margin:0 0 4px;color:var(--mute);font-size:.93rem;overflow-wrap:anywhere}
 .choice-views{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
 .choice-views button{background:transparent;color:var(--mute);border:1px solid transparent;border-radius:7px;padding:8px 12px;min-height:40px;font-weight:650}
