@@ -20,7 +20,7 @@ python3 -m http.server 8000
 
 ## AI on the website (Vercel)
 `api/claude.js` calls an LLM from the server. Add ONE key in Vercel → Project → Settings → Environment Variables, then redeploy:
-- `GEMINI_API_KEY` — key from Google AI Studio (aistudio.google.com). Text and searches use `gemini-3.8-flash` (searches with Google Search grounding); if that model is unavailable on the key, the site falls back to `gemini-2.5-flash`. Override with `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL`.
+- `GEMINI_API_KEY` — key from Google AI Studio (aistudio.google.com). Text and searches use `gemini-4-hydrogen` (searches with Google Search grounding); if it is busy or unavailable, the site falls back to `gemini-3-flash-preview`, then `gemini-3.1-flash-lite`. Owner check: `/api/claude?diag=1`. Override with `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL`.
 - No key at all: if neither key is set, `api/claude.js` uses **Vercel AI Gateway** with the project's own OIDC token (Vercel adds it to every function call). This works once the Vercel team has AI Gateway credit (the free monthly credit needs a payment method on the team). Model: `AI_GATEWAY_MODEL` (default `google/gemini-2.5-flash`). Web search is off in this mode.
 - or `ANTHROPIC_API_KEY` — paid Claude API.
 

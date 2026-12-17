@@ -4,8 +4,10 @@
 // Set LLM_PROVIDER=gemini or LLM_PROVIDER=anthropic to choose explicitly when both keys exist.
 // Optional model overrides: GEMINI_MODEL, GEMINI_SEARCH_MODEL, CLAUDE_MODEL_COMPLEX, CLAUDE_MODEL_DEFAULT, AI_GATEWAY_MODEL, AI_GATEWAY_MODEL_COMPLEX.
 const CLAUDE = {complex: process.env.CLAUDE_MODEL_COMPLEX || "claude-sonnet-5-5", default: process.env.CLAUDE_MODEL_DEFAULT || "claude-haiku-5-5"};
-const GEMINI = {text: process.env.GEMINI_MODEL || "gemini-3.8-flash", search: process.env.GEMINI_SEARCH_MODEL || process.env.GEMINI_MODEL || "gemini-3.8-flash",
-  fallback: process.env.GEMINI_FALLBACK_MODEL || "gemini-2.5-flash"};
+// Checked on 17 Dec 2026 with this project's key (GET /api/claude?diag=1&probe=…): gemini-4-hydrogen, gemini-3-flash-preview and
+// gemini-3.1-flash-lite answered; gemini-3.8-flash / 3.5-flash were overloaded and the 2.5 models returned NOT_FOUND.
+const GEMINI = {text: process.env.GEMINI_MODEL || "gemini-4-hydrogen", search: process.env.GEMINI_SEARCH_MODEL || process.env.GEMINI_MODEL || "gemini-4-hydrogen",
+  fallback: process.env.GEMINI_FALLBACK_MODEL || "gemini-3-flash-preview", last: "gemini-3.1-flash-lite"};
 const GATEWAY = {default: process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash", complex: process.env.AI_GATEWAY_MODEL_COMPLEX || process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash"};
 const hits = new Map();
 let lastTries = []; // model, status and time of each attempt (no keys), for the owner's diagnostics // best-effort per-IP limit (per warm instance)
@@ -66,13 +68,13 @@ async function askClaude(prompt, tier, webSearch) {
 
 // Thinking tokens count towards maxOutputTokens, so the limits leave room for a full statement after the model has reasoned.
 // If the configured model is unknown (renamed or retired), the call is retried once on a stable fallback model.
-async function geminiCall(model, prompt, tier, webSearch, withThinking) {
+async function geminiCall(model, prompt, tier, webSearch, withThinking, share = 1) {
   const generationConfig = {maxOutputTokens: tier === "complex" ? 16384 : 8192};
   if (withThinking) generationConfig.thinkingConfig = {thinkingLevel: tier === "complex" ? "medium" : "low"};
   const payload = {contents: [{role: "user", parts: [{text: prompt}]}], generationConfig};
   if (webSearch) payload.tools = [{google_search: {}}];
   // Each attempt has its own time limit so a hanging model leaves time for the fallback within the function's 60 s.
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), tier === "complex" ? 40000 : 20000);
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), (tier === "complex" ? 34000 : 20000) * share);
   try {
     const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
       method: "POST", signal: ctl.signal,
@@ -88,11 +90,11 @@ async function geminiCall(model, prompt, tier, webSearch, withThinking) {
 
 async function askGemini(prompt, tier, webSearch) {
   // Try the main model, then the fallback models when a model is unknown, overloaded or out of quota.
-  const chain = [webSearch ? GEMINI.search : GEMINI.text, GEMINI.fallback, "gemini-2.5-flash-lite"].filter((m, i, a) => m && a.indexOf(m) === i);
+  const chain = [webSearch ? GEMINI.search : GEMINI.text, GEMINI.fallback, GEMINI.last].filter((m, i, a) => m && a.indexOf(m) === i);
   let res;
   for (const [i, model] of chain.entries()) {
     const t0 = Date.now();
-    res = await geminiCall(model, prompt, tier, webSearch, i === 0);
+    res = await geminiCall(model, prompt, tier, webSearch, !/^gemini-2/.test(model), i === 0 ? 1 : 0.5);
     lastTries.push({model, status: res.status, error: res.ok ? "" : String(res.data?.error?.status || ""), ms: Date.now() - t0});
     if (res.ok || ![400, 404, 429, 500, 503, 504].includes(res.status)) break;
   }
