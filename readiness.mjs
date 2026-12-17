@@ -7,7 +7,7 @@ export const englishEvidenceAfterApplication = new Set(["ox-mafe","ox-mfe","imp-
 export function readiness(p, profile, hasDate) {
   const gaps = [], ok = [];
   const gre = p.gre || "";
-  if (profile.test === "valid") ok.push("GRE/GMAT score in hand");
+  if (profile.test === "valid") ok.push(profile.greScore ? "GRE/GMAT "+profile.greScore+" in hand" : "GRE/GMAT score in hand");
   else if (optional.test(gre)) ok.push("GRE/GMAT optional on the programme page");
   else if (/normally not required|not normally required|exception|waiver|exempt/i.test(gre) && !/no (test |GRE\/GMAT )?waiver/i.test(gre)) {
     gaps.push({t:"Check whether your profile needs a GRE/GMAT score", d:7});
@@ -16,7 +16,10 @@ export function readiness(p, profile, hasDate) {
   else if (profile.test === "unsure") gaps.push({t:"Check your GRE/GMAT score is valid for this intake", d:7});
   else if (/required|must|submit .*score|official, valid/i.test(gre)) gaps.push({t:"GRE/GMAT score needed", d:42});
   else gaps.push({t:"Confirm whether a GRE/GMAT score is needed", d:7});
-  if (profile.english === "valid") ok.push("English result in hand");
+  const ielts = parseFloat(profile.ieltsScore);
+  const needIelts = parseFloat((String(p.english||"").match(/IELTS(?: score)?(?: of)? ?(?:≥ ?|minimum (?:score )?(?:of )?)?(\d(?:\.\d)?)/i)||[])[1]);
+  if (profile.english === "valid" && ielts && needIelts && ielts < needIelts) gaps.push({t:"IELTS "+ielts.toFixed(1)+" → this programme asks for "+needIelts.toFixed(1), d:28});
+  else if (profile.english === "valid") ok.push(ielts ? "IELTS "+ielts.toFixed(1)+" in hand" : "English result in hand");
   else if (profile.english === "waiver") gaps.push({t:"Confirm the English waiver applies to you", d:7});
   else if (englishEvidenceAfterApplication.has(p.id)) {
     gaps.push({t:"Confirm the separate deadline for English evidence", d:0});

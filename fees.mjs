@@ -2,7 +2,10 @@ const oxfordMafe = "https://www.sbs.ox.ac.uk/programmes/degrees/msc-applied-fina
 const oxfordMfe = "https://www.sbs.ox.ac.uk/programmes/degrees/msc-financial-economics/application-requirements";
 const imperialFees = "https://www.imperial.ac.uk/study/help-centre/postgraduate-admissions/how-do-i-apply-for-postgraduate-study.php";
 const uclFees = "https://www.ucl.ac.uk/study/prospective-students/graduate/how-apply/application-fees";
-const feeCurrency = {US:"USD",UK:"GBP",CA:"CAD",NL:"EUR",DE:"EUR",FR:"EUR",CH:"CHF",ES:"EUR"};
+const knownCurrency = {US:"USD",UK:"GBP",CA:"CAD",NL:"EUR",DE:"EUR",FR:"EUR",CH:"CHF",ES:"EUR",IT:"EUR",IE:"EUR",SE:"SEK",DK:"DKK",AT:"EUR",
+  SG:"SGD",HK:"HKD",AU:"AUD",NZ:"NZD",JP:"JPY",CN:"CNY",KR:"KRW",BE:"EUR",FI:"EUR",PT:"EUR",NO:"NOK",PL:"PLN",IL:"ILS",AE:"AED",IN:"INR"};
+// Unknown countries fall back to USD so the budget never breaks.
+const feeCurrency = new Proxy(knownCurrency,{get:(t,k)=>t[k]??"USD"});
 
 // Standard single-application fees checked on 13 December 2026. Unlisted fees are unknown.
 const publishedFees = {
@@ -31,6 +34,7 @@ export function feeAmount(value) {
 }
 
 export function feeMoney(cents,currency) {
+  if (!currency) currency="USD";
   return new Intl.NumberFormat("en-GB",{
     style:"currency",currency,
     minimumFractionDigits:cents%100===0?0:2,maximumFractionDigits:2

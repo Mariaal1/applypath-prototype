@@ -7,8 +7,8 @@
   <meta name="theme-color" content="#f4f6f1">
   <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
   <title>ApplyPath · Graduate admissions planner</title>
-  <link rel="stylesheet" href="./style.css?v=hw3">
-  <script type="module" src="./app.mjs?v=hw3"></script>
+  <link rel="stylesheet" href="./style.css?v=lvl5">
+  <script type="module" src="./app.mjs?v=lvl5"></script>
 </head>
 <body>
   <header class="mast">
@@ -21,10 +21,12 @@
     <nav aria-label="Application stages">
       <ol class="stages">
         <li><button type="button" data-stage="profile" aria-current="step"><span aria-hidden="true">01</span>Profile</button></li>
-        <li><button type="button" data-stage="match"><span aria-hidden="true">02</span>Your matches</button></li>
-        <li><button type="button" data-stage="catalogue"><span aria-hidden="true">03</span>Programmes &amp; gaps <small id="count-nav"></small></button></li>
+        <li class="choose-step"><button type="button" data-stage="match"><span aria-hidden="true">02</span>Your matches</button></li>
+        <li class="choose-step"><button type="button" data-stage="catalogue"><span aria-hidden="true">03</span>Programmes &amp; gaps <small id="count-nav"></small></button></li>
+        <li class="shortlist-step" hidden><button type="button" id="nav-shortlist" data-reopen="catalogue"><span aria-hidden="true">✓</span><span class="nav-shortlist-text">My shortlist <small id="nav-shortlist-count"></small><em>Change programmes</em></span></button></li>
         <li><button type="button" data-stage="plan"><span aria-hidden="true">04</span>Strategy &amp; calendar</button></li>
-        <li><button type="button" data-stage="drafts"><span aria-hidden="true">05</span>Drafts</button></li>
+        <li><button type="button" data-stage="drafts"><span aria-hidden="true">05</span>Statement &amp; letters</button></li>
+        <li><button type="button" data-stage="docs"><span aria-hidden="true">06</span>Documents</button></li>
       </ol>
     </nav>
     <main>
@@ -46,6 +48,7 @@
           <ol class="profile-progress" id="profile-progress" aria-label="Profile setup">
             <li>Study plans</li>
             <li>Academic background &amp; tests</li>
+            <li>Level &amp; budget</li>
             <li>Review</li>
           </ol>
           <div class="profile-step" data-profile-step="0">
@@ -69,9 +72,29 @@
               <label>Academic background<select name="background"><option value="">Not specified</option><option value="quant">Mathematics, statistics or computer science</option><option value="econ">Economics or finance</option><option value="engineering">Engineering or physics</option><option value="other">Other discipline</option></select></label>
               <label>GRE / GMAT<select name="test"><option value="none">No valid score yet</option><option value="valid">I have a valid score</option><option value="unsure">I need to check validity</option></select></label>
               <label>IELTS or equivalent<select name="english"><option value="none">No result yet / unsure</option><option value="valid">I have a current result</option><option value="waiver">I plan to check a waiver</option></select></label>
+                          <label>GRE or GMAT score <small>optional</small><input type="text" name="greScore" maxlength="12" inputmode="numeric" placeholder="e.g. 325 or 655"></label>
+              <label>IELTS overall <small>optional</small><input type="number" name="ieltsScore" min="0" max="9" step="0.5" inputmode="decimal" placeholder="e.g. 6.5"></label>
             </div>
+            <p class="hint">You can change these at any time from your profile — for example after a retake.</p>
           </div>
           <div class="profile-step" data-profile-step="2" hidden>
+            <h2 tabindex="-1">How high are you aiming, and what can you spend?</h2>
+            <p class="hint">These narrow the list to universities at your level and within your budget. Leave anything you’re unsure about as it is.</p>
+            <div class="row">
+              <label>Your grades so far<select name="grades"><option value="">Not specified</option><option value="top">Top of the class (top 5–10%, GPA ≈ 3.8+/4 or 9+/10)</option><option value="strong">Strong (GPA ≈ 3.5–3.8/4, 8–9/10, UK first / high 2:1)</option><option value="good">Good (GPA ≈ 3.0–3.5/4, 7–8/10, 2:1)</option><option value="average">Average or below (GPA under 3.0/4)</option></select></label>
+              <label>Exact GPA <small>optional</small><input type="text" name="gpa" maxlength="20" placeholder="e.g. 8.4/10 or 3.7/4"></label>
+              <label>Work or internship experience<select name="workYears"><option value="0">None yet</option><option value="0.5">Internships only</option><option value="1">About 1 year</option><option value="2">2 years or more</option></select></label>
+            </div>
+            <div class="row">
+              <label>Ranking to use<select name="rankSource"><option value="qs">QS World University Rankings 2027 (whole university)</option><option value="ft">FT Masters in Finance 2026 (finance programmes)</option><option value="either">Either ranking</option></select></label>
+              <label>How top should it be?<select name="rankMax"><option value="any">Any level</option><option value="10">Top 10</option><option value="25">Top 25</option><option value="50">Top 50</option><option value="100">Top 100</option></select></label>
+            </div>
+            <div class="row">
+              <label>Tuition budget<select name="budget"><option value="any">No fixed limit</option><option value="10000">Up to €10,000 a year</option><option value="20000">Up to €20,000 a year</option><option value="35000">Up to €35,000 a year</option><option value="50000">Up to €50,000 a year</option><option value="70000">Up to €70,000 a year</option></select></label>
+              <label>Funding<select name="funding"><option value="">I can pay myself or with family help</option><option value="scholarship">I need a scholarship</option><option value="loan">I plan to take a loan</option></select></label>
+            </div>
+          </div>
+          <div class="profile-step" data-profile-step="3" hidden>
             <h2 tabindex="-1" id="profile-goal-title">Review your profile</h2>
             <label>Career goal <small>optional</small>
               <textarea name="goal" rows="3" maxlength="300" placeholder="For example, build products that make healthcare easier to access"></textarea>
@@ -107,6 +130,7 @@
           <div><strong id="match-count" aria-live="polite"></strong><p id="match-status" class="hint" role="status"></p></div>
           <button type="button" id="expand-matches" class="secondary" aria-controls="match-cards" aria-expanded="false" hidden></button>
         </div>
+        <div id="match-extra" class="match-extra"></div>
         <div id="match-cards" class="cards"></div>
         <div id="match-dock" class="dock" hidden><span id="match-selection"></span><button type="button" data-stage="plan" id="match-to-plan" class="primary">Build my plan</button></div>
       </section>
@@ -116,6 +140,7 @@
           <h1 id="catalogue-title" tabindex="-1">Where you fit and what you still need</h1>
           <p>Each programme shows how ready you are today and what you still need, based on your answers and its published rules. Shortlist the ones you want to plan for.</p>
         </div>
+        <div id="lookup"></div>
         <div class="filters" aria-label="Catalogue filters">
           <label>Search<input id="search" type="search" placeholder="University, programme or city"></label>
           <label>Country<select id="country"><option value="all">All countries</option></select></label>
@@ -144,6 +169,14 @@
           <p>Talk through a project, what you want to study and why this programme fits. Review your answers before building a draft.</p>
         </div>
         <div id="draft-body"></div>
+      </section>
+      <section id="docs" class="view" aria-labelledby="docs-title" hidden>
+        <div class="intro">
+          <div class="eyebrow">06 / Documents</div>
+          <h1 id="docs-title" tabindex="-1">Your document folders</h1>
+          <p>One folder for each programme on your shortlist: what to send, what is ready, and your files in one place.</p>
+        </div>
+        <div id="docs-body"></div>
       </section>
     </main>
   </div>

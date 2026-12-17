@@ -1,14 +1,22 @@
 import {countries,profileCountries,programmes,tracks} from "./catalogue.mjs?v=global";
 import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile} from "./logic.mjs?v=hw3";
 import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=sop2";
-import {feeScenario,feeMoney} from "./fees.mjs?v=global";
+import {feeScenario,feeMoney} from "./fees.mjs?v=nav4";
 import {readiness} from "./readiness.mjs?v=2";
+import {getSample,getDictation,mountCoach} from "./coach.mjs?v=4";
+import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=1";
+import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=2";
+import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=1";
+import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=1";
+loadCustomProgrammes();
 import {curriculum,sampleLetter,interviewQuestions,notesOnlyEssays,prepareInterviewDraft,composeInterviewDraft,sopFollowUpPrompt,readSopFollowUp,sopDraftPrompts,composeAssistedSop} from "./letter.mjs?v=interview2";
 
 const $ = id => document.getElementById(id);
-const sections = ["profile","match","catalogue","plan","drafts"];
+const sections = ["profile","match","catalogue","plan","drafts","docs"];
 const initialMatchCount = 8;
+let returnToMatch = false;
 const interviewSessions = new Map();
+let coachSample = null;
 let draftRevision = 0;
 const storageKey = "applypath.full.v1";
 const read = () => { try { return JSON.parse(localStorage.getItem(storageKey)) ?? {}; } catch { return {}; } };
@@ -18,9 +26,10 @@ const hasLegacyProfile = Object.entries(defaultProfile).some(([key,value])=>
   key!=="countries" && Object.hasOwn(savedProfile,key) && savedProfile[key]!==value) || !!saved.shortlist?.length;
 const savedCountries = profileCountries(hasLegacyProfile || Array.isArray(savedProfile.countries)?savedProfile:null);
 const state = {
+  phase:saved.phase==="apply"?"apply":"choose",
   profile:{...defaultProfile,background:"",...savedProfile,countries:savedCountries},
   profileComplete:saved.profileComplete ?? hasLegacyProfile,
-  profileStep:Number.isInteger(saved.profileStep) && saved.profileStep>=0 && saved.profileStep<3?saved.profileStep:0,
+  profileStep:Number.isInteger(saved.profileStep) && saved.profileStep>=0 && saved.profileStep<4?saved.profileStep:0,
   shortlist:Array.isArray(saved.shortlist) ? [...new Set(saved.shortlist.filter(id=>index.has(id)))] : [],
   deadlines:saved.deadlines ?? {},
   completed:Array.isArray(saved.completed)?saved.completed:[],
@@ -62,7 +71,7 @@ function persist() {
   try {
     localStorage.setItem(storageKey,JSON.stringify({
       profile:state.profile,shortlist:state.shortlist,deadlines:state.deadlines,completed:state.completed,stage:state.active,
-      profileComplete:state.profileComplete,profileStep:state.profileStep,
+      profileComplete:state.profileComplete,profileStep:state.profileStep,phase:state.phase,
       planProgramme:state.planProgramme,milestones:state.milestones,feeLimits:state.feeLimits,
       feeEstimates:state.feeEstimates,feeDeferred:state.feeDeferred
     }));
@@ -90,7 +99,15 @@ function profileGroups(profile, editingControls = false) {
   const sections = [
     {title:"Study plans", edit:"Edit study plans", fields:[["Study interest",subjects],["Destinations",destinations],["Entry year",profile.year]]},
     {title:"Academic background and tests", edit:"Edit background and tests", fields:[
-      ["Academic background",option("background")],["GRE / GMAT",option("test")],["IELTS or equivalent",option("english")]
+      ["Academic background",option("background")||"Not specified"],
+      ["GRE / GMAT",option("test")+(profile.greScore?" · "+profile.greScore:"")],
+      ["IELTS or equivalent",option("english")+(profile.ieltsScore?" · "+profile.ieltsScore:"")]
+    ]},
+    {title:"Level and budget", edit:"Edit level and budget", fields:[
+      ["Grades",(option("grades")||"Not specified").replace(/ \(.*$/,"")+(profile.gpa?" · GPA "+profile.gpa:"")],
+      ["Experience",option("workYears")],
+      ["Level",profile.rankMax==="any"?"Any level":"Top "+profile.rankMax+" · "+option("rankSource").replace(/ \(.*$/,"")],
+      ["Tuition budget",option("budget")+(profile.funding?" · "+option("funding"):"")]
     ]}
   ];
   if (editingControls) sections.push({title:"Career goal",edit:"Edit career goal",fields:profile.goal.trim()?[["Career goal",profile.goal]]:[]});
@@ -122,12 +139,12 @@ function renderProfile(focus = false) {
     item.classList.toggle("completed",index<step);
   }
   $("profile-review").hidden=editing;
-  if (step===2 && !editing) $("profile-review").innerHTML=profileGroups(state.profile);
+  if (step===3 && !editing) $("profile-review").innerHTML=profileGroups(state.profile);
   $("profile-goal-title").textContent=editing?"What would you like to do after graduation?":"Review your profile";
   $("profile-back").hidden=editing || step===0;
   $("profile-cancel").hidden=!editing;
   $("example").hidden=editing || step!==0;
-  $("profile-next").textContent=editing?"Save changes":step===2?"Save profile and find programmes":"Continue";
+  $("profile-next").textContent=editing?"Save changes":step===3?"Save profile and find programmes":"Continue";
   $("profile-storage-note").textContent=editing?"Your changes are saved in this browser when you select Save changes.":
     "Your progress is saved in this browser as you go.";
   if (focus) profileSteps[step].querySelector("h2").focus();
@@ -141,6 +158,8 @@ function saveProfile(nextProfile) {
   const changed=JSON.stringify(nextProfile)!==JSON.stringify(state.profile);
   state.profile=nextProfile;
   if (!changed) return;
+  state.phase="choose";
+  syncPhase();
   state.aiOrder=[];
   $("rank-status").textContent="Ordered using your questionnaire answers.";
   matchForm.elements.query.value=profileRequest(nextProfile);
@@ -155,9 +174,18 @@ function toggleMatchRequest(open) {
   $("edit-request").textContent=open?"Hide request":"Change what you’re looking for";
 }
 
+function syncPhase() {
+  const apply = state.phase==="apply" && state.shortlist.length>0;
+  document.querySelectorAll(".stages .choose-step").forEach(li=>{li.hidden=apply;});
+  document.querySelector(".stages .shortlist-step").hidden=!apply;
+  $("nav-shortlist-count").textContent=state.shortlist.length;
+}
 function show(stage, focus = true) {
   if (!sections.includes(stage)) return;
+  if (["plan","drafts","docs"].includes(stage) && state.shortlist.length) state.phase="apply";
+  if (["match","catalogue"].includes(stage)) state.phase="choose";
   state.active = stage;
+  syncPhase();
   if (focus && location.hash !== "#"+stage) history.replaceState(null,"","#"+stage);
   for (const id of sections) {
     $(id).hidden = id!==stage;
@@ -184,6 +212,8 @@ function show(stage, focus = true) {
   }
   if (stage==="plan") renderPlan();
   if (stage==="drafts") renderDrafts();
+  if (stage==="docs") renderDocuments($("docs-body"),{programmes:state.shortlist.map(id=>index.get(id)).filter(Boolean),profile:state.profile,
+    saveFile,onOpenDrafts:id=>{state.lastDraftProgramme=id;show("drafts");}});
   if (focus) {
     $(stage+"-title").focus({preventScroll:true});
     window.scrollTo(0,0);
@@ -209,7 +239,14 @@ function overview(p, reason) {
   const english = safe(p.english ?? "Check individual English requirements and waiver rules.");
   const documents = safe(p.documents ?? "A full document checklist has not been verified.");
   const next = deadlineFor(p,state.profile,state.deadlines[p.id],todayLocal());
-  return '<article class="card" data-selected="'+selected+'"><div class="meta">'+safe(countries[p.country]+" · "+p.city+" · "+p.cycle)+'</div><h2>'+safe(p.degree)+'</h2><p class="school">'+safe(p.school)+'</p><p class="match">'+safe(reason)+'</p>'+readyBox(p,!!next)+'<dl>'+
+  const ch = chance(p,state.profile);
+  const t = tuitionOf(p.id), over = overBudget(p.id,state.profile);
+  const level = '<div class="level"><span class="badge">'+safe(rankLabel(p))+'</span>'+
+    (ch?'<span class="chance chance-'+ch.k+'" title="Rough guide from the ranking tier, your grades, tests and experience. Not a probability.">'+safe(ch.label)+'</span>':'')+'</div>';
+  const fee = '<dt>Tuition</dt><dd>'+(t?safe(tuitionText(p.id))+(over?' <strong class="over">Over your budget</strong>':over===false?' <span class="fits">Within budget</span>':'')+
+      (t.source?' · <a href="'+safe(t.source)+'" target="_blank" rel="noopener noreferrer">source</a>':''):
+      'Not checked yet'+(coachSample?' <button type="button" class="text-link" data-tuition="'+p.id+'">Check with Claude</button>':''))+'</dd>';
+  return '<article class="card" data-selected="'+selected+'"><div class="meta">'+safe(countries[p.country]+" · "+p.city+" · "+p.cycle)+'</div><h2>'+safe(p.degree)+'</h2><p class="school">'+safe(p.school)+'</p>'+level+'<p class="match">'+safe(reason)+'</p>'+readyBox(p,!!next)+'<dl>'+fee+
     '<dt>Academic entry</dt><dd>'+academic+'</dd><dt>GRE / GMAT</dt><dd>'+gre+'</dd><dt>English</dt><dd>'+english+'</dd><dt>Documents</dt><dd>'+documents+'</dd><dt>Application date</dt><dd>'+
     (next?safe(dateLabel(next.date)+(next.official?" · published round":" · your target")):"Confirm a round for your intake")+
     '</dd></dl><div class="card-foot"><a href="'+p.source+'" target="_blank" rel="noopener noreferrer">Official admissions source</a><div class="actions"><button type="button" class="'+(selected?"secondary":"primary")+'" data-toggle="'+p.id+'" aria-pressed="'+selected+'">'+(selected?"Remove from shortlist":"Add to shortlist")+'</button></div></div></article>';
@@ -233,8 +270,20 @@ function renderCatalogue() {
 }
 
 function renderMatch() {
-  const total = state.matchResults.length;
-  const visible = state.showAllMatches ? state.matchResults : state.matchResults.slice(0,initialMatchCount);
+  const all = state.matchResults;
+  const overList = all.filter(({p})=>overBudget(p.id,state.profile)===true);
+  const pool = state.showOverBudget ? all : all.filter(({p})=>overBudget(p.id,state.profile)!==true);
+  const total = pool.length;
+  const visible = state.showAllMatches ? pool : pool.slice(0,initialMatchCount);
+  const pr = state.profile;
+  const unchecked = pool.filter(({p})=>!tuitionOf(p.id)).length;
+  $("match-extra").innerHTML =
+    (!pr.grades && pr.rankMax==="any" && pr.budget==="any" ? '<p class="hint">Add your grades, the level you’re aiming for and a budget to sharpen the list. <button type="button" class="text-link" data-edit-level>Set level and budget</button></p>' :
+      '<p class="hint">Level: '+safe(pr.rankMax==="any"?"any":"top "+pr.rankMax+" in "+(pr.rankSource==="ft"?rankingSources.ft.short:pr.rankSource==="either"?"QS 2027 or FT MiF 2026":rankingSources.qs.short))+
+      (pr.budget!=="any"?' · budget up to €'+Number(pr.budget).toLocaleString("en-GB")+' a year':'')+' <button type="button" class="text-link" data-edit-level>Change</button></p>')+
+    (pr.budget!=="any" && unchecked && coachSample ? '<p class="hint">'+unchecked+' programme'+(unchecked>1?'s':'')+' without a checked fee. <button type="button" class="secondary" id="check-all-tuition">Check tuition for these with Claude</button></p>':'')+
+    (overList.length?'<p class="hint">'+overList.length+' over your budget '+(state.showOverBudget?'shown':'hidden')+'. <button type="button" class="text-link" id="toggle-over">'+(state.showOverBudget?'Hide them':'Show them')+'</button></p>':'')+
+    (state.matchState && total<6?'<p class="hint">Only '+total+' in the catalogue for these choices. Widen the level or countries, or <button type="button" class="text-link" id="go-lookup">search 10,000+ universities</button>.</p>':'');
   $("match-info").hidden = state.matchState === "";
   $("match-count").textContent = total ? visible.length+" of "+total+" matches"+(state.matchTags.length?" · "+state.matchTags.join(" · "):"") :
     state.matchState ? "0 matches" : "";
@@ -430,12 +479,12 @@ function renderDrafts() {
     '</select></label><label>Document type<select name="kind"><option value="sop">Statement of purpose</option><option value="motivation">Motivation letter</option><option value="admissions">Email to admissions</option><option value="reference">Recommendation request email</option></select></label></div>'+
     '<section id="letter-fields" aria-labelledby="interview-title"><div class="interview-heading"><h2 id="interview-title">Your writing interview</h2>'+
     '<button class="text-link" type="button" id="sample-letter">Try a fictional example</button></div>'+
-    '<p id="essay-policy" class="hint" hidden></p><div id="interview-body"></div></section>'+
+    '<p id="essay-policy" class="hint" hidden></p><div id="coach-body" hidden></div><div id="interview-body"></div></section>'+
     '<fieldset id="email-fields" class="draft-fields" hidden disabled><label>Your facts or the question you want to ask<textarea name="notes" maxlength="650" rows="4" required placeholder="For example, ask whether your English result can be accepted."></textarea></label></fieldset>'+
     '<div class="actions" id="draft-submit"><button class="primary" id="draft-ai" type="submit" value="ai">Generate draft</button><button class="secondary" id="draft-template" type="submit" value="template">Build a draft without AI</button></div>'+
     '<p class="hint" id="draft-download"></p><p id="draft-status" class="hint" role="status"></p>'+
     '<div id="draft-output" class="draft-output"'+(state.draftText?"":" hidden")+'><label><span id="draft-mode">'+safe(state.draftMode)+'</span><textarea id="draft-text" rows="14">'+safe(state.draftText)+'</textarea></label>'+
-    '<p id="letter-focus" class="hint"></p><div class="actions"><button type="button" class="secondary" id="copy-draft">Copy draft</button><a class="secondary email-draft-link" id="open-draft-email" hidden>Open in email app</a><button type="button" class="secondary" id="download-draft">Download text</button></div></div></form>';
+    '<p id="letter-focus" class="hint"></p><div class="actions"><button type="button" class="secondary" id="copy-draft">Copy draft</button><a class="secondary email-draft-link" id="open-draft-email" hidden>Open in email app</a><button type="button" class="secondary" id="download-draft">Download text</button><button type="button" class="primary" id="save-draft-folder">Save to this programme’s folder</button></div></div></form>';
   $("draft-form").elements.kind.value=state.lastDraftType;
   syncDraftForm();
 }
@@ -515,6 +564,25 @@ function syncDraftForm(focusInterview=false) {
   $("essay-policy").hidden=!policy;
   syncEmailLink();
   if (policy) $("essay-policy").innerHTML='This programme asks you to write the admissions essay yourself. Use the interview to collect your own notes. <a href="'+policy+'" target="_blank" rel="noopener noreferrer">Read the official essay instructions</a>.';
+  const useCoach = essay && Boolean(coachSample);
+  $("coach-body").hidden=!useCoach;
+  $("interview-body").hidden=useCoach;
+  if (useCoach) {
+    $("sample-letter").hidden=true;
+    $("draft-submit").hidden=true;
+    $("draft-download").hidden=true;
+    $("interview-title").textContent="Interview with Claude";
+    document.querySelector("#drafts .intro p").textContent="Tell Claude about yourself by voice or text. It asks follow-up questions, writes a draft from your answers only, and explains what it put in and left out.";
+    const opt=name=>[...profileForm.elements[name].options].find(o=>o.value===state.profile[name])?.textContent??"";
+    mountCoach($("coach-body"),coachSample,{programme,profile:state.profile,kind,notesOnly:Boolean(policy),
+      topics:(curriculum[programme.id]?.topics??[]).map(t=>t.title),
+      labels:{track:tracks[state.profile.track]??"",background:opt("background"),test:opt("test"),english:opt("english")},
+      setDraft:(text,mode)=>{setDraft(text,mode);}});
+    $("interview-body").replaceChildren();
+    return;
+  }
+  $("interview-title").textContent="Your writing interview";
+  document.querySelector("#drafts .intro p").textContent="Talk through a project, what you want to study and why this programme fits. Review your answers before building a draft.";
   if (essay) {
     renderInterview(programme,session);
     if (focusInterview) $(session.review?"interview-review":"interview-question")?.focus();
@@ -523,13 +591,27 @@ function syncDraftForm(focusInterview=false) {
   }
 }
 
-function saveFile(name,text,type) {
-  const url = URL.createObjectURL(new Blob([text],{type}));
+let downloadsPromise=null;
+function artifactDownloads() {
+  downloadsPromise??=(async()=>{
+    try { return typeof globalThis.claude?.use==="function" ? await Promise.race([globalThis.claude.use("downloads"),new Promise(r=>setTimeout(()=>r(null),8000))]) : null; }
+    catch { return null; }
+  })();
+  return downloadsPromise;
+}
+async function saveFile(name,text,type) {
+  const downloads=await artifactDownloads();
+  if (downloads) {
+    try { await downloads.save({filename:name,data:text instanceof Blob?text:new Blob([text],{type})}); return true; }
+    catch { return false; }
+  }
+  const url = URL.createObjectURL(text instanceof Blob?text:new Blob([text],{type}));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
   a.click();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
+  return true;
 }
 
 async function withModel(button,status,work) {
@@ -630,6 +712,7 @@ profileForm.addEventListener("submit",event=>{
   saveProfile(profileValues());
   if (editingProfileStep!==null) {
     editingProfileStep=null;
+    if (returnToMatch) { returnToMatch=false; persist(); show("match"); return; }
     persist();
     renderProfile(true);
     return;
@@ -651,6 +734,7 @@ $("profile-back").addEventListener("click",()=>{
 });
 $("profile-cancel").addEventListener("click",()=>{
   editingProfileStep=null;
+  if (returnToMatch) { returnToMatch=false; show("match"); return; }
   syncProfile();
   renderProfile(true);
 });
@@ -661,6 +745,7 @@ $("profile-summary-content").addEventListener("click",event=>{
   syncProfile();
   renderProfile(true);
 });
+$("nav-shortlist").addEventListener("click",()=>{ state.phase="choose"; show("catalogue"); $("selected-only").checked=true; renderCatalogue(); });
 $("edit-request").addEventListener("click",()=>{
   const open = matchForm.hidden;
   toggleMatchRequest(open);
@@ -668,7 +753,7 @@ $("edit-request").addEventListener("click",()=>{
 });
 $("example").addEventListener("click",()=>{
   saveProfile({...defaultProfile,track:"management",countries:["UK","US"],country:"both",
-    goal:"I want to lead a product team that builds useful software."});
+    goal:""});
   state.profileComplete=true;
   state.profileStep=profileSteps.length-1;
   syncProfile();
@@ -697,6 +782,23 @@ document.addEventListener("click",async event=>{
     if (state.active==="match") renderMatch(); else renderCatalogue();
     persist();
     $(state.active).querySelector('[data-toggle="'+id+'"]')?.focus({preventScroll:true});
+  }
+  if ("editLevel" in button.dataset) {
+    show("profile"); editingProfileStep=2; returnToMatch=true; syncProfile(); renderProfile(true); return;
+  }
+  if (button.id==="toggle-over") { state.showOverBudget=!state.showOverBudget; renderMatch(); return; }
+  if (button.id==="go-lookup") { show("catalogue"); const d=document.querySelector("#lookup details"); if (d) { d.open=true; d.scrollIntoView({block:"start"}); document.getElementById("lk-uni")?.focus(); } return; }
+  if (button.dataset.tuition && coachSample) {
+    const p=index.get(button.dataset.tuition); button.disabled=true; button.textContent="Checking…";
+    try { await checkTuition(coachSample,p); } catch { button.textContent="Could not check — try again"; button.disabled=false; return; }
+    if (state.active==="match") renderMatch(); else renderCatalogue(); return;
+  }
+  if (button.id==="check-all-tuition" && coachSample) {
+    const todo=state.matchResults.filter(({p})=>!tuitionOf(p.id)).slice(0,12);
+    button.disabled=true;
+    let n=0;
+    for (const {p} of todo) { button.textContent="Checking "+(++n)+" of "+todo.length+"…"; try { await checkTuition(coachSample,p); } catch {} }
+    renderMatch(); return;
   }
   if ("clearFilters" in button.dataset) {
     $("search").value="";$("country").value="all";$("track").value="all";$("selected-only").checked=false;
@@ -728,6 +830,17 @@ document.addEventListener("click",async event=>{
   if (button.id==="copy-draft") {
     try { await navigator.clipboard.writeText($("draft-text").value); $("draft-status").textContent="Draft copied."; }
     catch { $("draft-text").select(); $("draft-status").textContent="Draft selected. Copy it from the text box."; }
+  }
+  if (button.id==="save-draft-folder") {
+    const p=index.get($("draft-form").elements.program.value);
+    const kind=$("draft-form").elements.kind.value;
+    const names={sop:"Statement of purpose",motivation:"Motivation letter",admissions:"Email to admissions",reference:"Recommendation request"};
+    try {
+      await saveDraftToFolder(p,state.profile,(names[kind]||"Draft")+" - "+p.school+".txt",$("draft-text").value);
+      $("draft-status").textContent="Saved to the "+p.school+" folder. ";
+      const next=document.createElement("button");next.type="button";next.className="text-link";next.dataset.stage="docs";next.textContent="Open Documents →";
+      $("draft-status").append(next);
+    } catch(e) { $("draft-status").textContent=e.message||"Could not save to the folder."; }
   }
   if (button.id==="download-draft") saveFile("ApplyPath-application-draft.txt",$("draft-text").value,"text/plain;charset=utf-8");
 });
@@ -968,6 +1081,17 @@ $("draft-body").addEventListener("submit",async event=>{
 });
 
 $("count-nav").textContent=programmes.length;
+mountLookup($("lookup"),{year:state.profile.year||"2027",onAdded:p=>{
+  if (!state.shortlist.includes(p.id)) state.shortlist=[...state.shortlist,p.id];
+  $("count-nav").textContent=programmes.length;
+  persist(); renderCatalogue();
+}});
+artifactDownloads();
+getDictation().then(d=>{ if (d && coachSample && state.active==="drafts") renderDrafts(); });
+getSample().then(sample=>{
+  coachSample=sample;
+  if (sample && state.active==="drafts") renderDrafts();
+});
 const linkStage=location.hash.slice(1);
 show(sections.includes(linkStage)?linkStage:sections.includes(saved.stage)?saved.stage:"profile",false);
 window.addEventListener("hashchange",()=>show(location.hash.slice(1)));

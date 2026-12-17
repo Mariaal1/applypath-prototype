@@ -1,8 +1,11 @@
 import { countries, profileCountries, programmes, tracks } from "./catalogue.mjs?v=global";
 import {englishEvidenceAfterApplication} from "./readiness.mjs?v=2";
+import {meetsLevel} from "./rankings.mjs?v=1";
 
 export const index = new Map(programmes.map(p => [p.id, p]));
-export const defaultProfile = {track:"explore",interest:"",country:"both",year:"2027",background:"quant",test:"none",english:"none",goal:""};
+export const relatedTracks = {quant:["finance","econ","data"],finance:["quant","econ"],econ:["finance","quant","policy"],data:["computing","quant"],
+  computing:["data"],management:["marketing"],marketing:["management"],policy:["econ"]};
+export const defaultProfile = {track:"explore",interest:"",country:"both",year:"2027",background:"quant",test:"none",english:"none",greScore:"",ieltsScore:"",grades:"",gpa:"",workYears:"0",rankSource:"qs",rankMax:"any",budget:"any",funding:"",goal:""};
 export const labels = {quant:"Mathematics, statistics or computer science",econ:"Economics or finance",engineering:"Engineering or physics",other:"Other discipline"};
 export const checkedOn = "2026-12-13";
 
@@ -72,10 +75,18 @@ const countryTerms = {
   DE:/\b(?:germany|german universities)\b|германи/u,
   FR:/\b(?:france|french universities)\b|франци/u,
   CH:/\b(?:switzerland|swiss universities)\b|швейцари/u,
-  ES:/\b(?:spain|spanish universities)\b|испани/u
+  ES:/\b(?:spain|spanish universities)\b|испани/u,
+  IT:/\b(?:italy|italian universities|milan)\b|итали|милан/u,
+  IE:/\b(?:ireland|dublin)\b|ирланди|дублин/u,
+  SE:/\b(?:sweden|stockholm)\b|швеци|стокгольм/u,
+  DK:/\b(?:denmark|copenhagen)\b|дани[ия]|копенгаген/u,
+  AT:/\b(?:austria|vienna)\b|австри|вен[аеу]\b/u,
+  SG:/\b(?:singapore)\b|сингапур/u,
+  HK:/\b(?:hong kong)\b|гонконг/u,
+  AU:/\b(?:australia|melbourne)\b|австрали|мельбурн/u
 };
 const countryCode = /\b(?:UK|US|CA|NL|DE|FR|CH|ES)\b/g;
-const outsideCatalogue = /\b(?:australia|new zealand|italy|ireland|austria|portugal|sweden|finland|denmark|norway|belgium|poland|japan|singapore|china|hong kong|south korea|india|united arab emirates)\b|австрали|нов\p{L}*\s+зеланди|итали|ирланди|австри|португали|швеци|финлянди|дани[ия]|норвеги|бельги|польш|япони|сингапур|кита[йеяю]|гонконг|коре[яиюе]|инди[яиюе]/u;
+const outsideCatalogue = /\b(?:new zealand|portugal|finland|norway|belgium|poland|japan|china|south korea|india|united arab emirates)\b|нов\p{L}*\s+зеланди|португали|финлянди|норвеги|бельги|польш|япони|кита[йеяю]|коре[яиюе]|инди[яиюе]/u;
 
 function searchedSubjects(q) {
   const found = Object.entries(subjectTerms).filter(([,pattern])=>pattern.test(q)).map(([track])=>track);
@@ -112,13 +123,15 @@ export function queryCandidates(query,profile) {
   const request = interpretQuery(query);
   const destinations = request.requestedCountries.length ? request.requestedCountries : profileCountries(profile);
   if (destinations.length && !request.unavailableDestination) request.tags.unshift(destinations.map(code=>countries[code]).join(", "));
+  const related = new Set(request.subjects.flatMap(s=>relatedTracks[s]||[]).filter(t=>!request.subjects.includes(t)));
   const subjectMatches = rank(profile).filter(({p})=>{
-    if (request.subjects.length) return request.subjects.includes(p.track);
+    if (request.subjects.length) return request.subjects.includes(p.track) || related.has(p.track);
     const catalogueWords = [p.school,p.degree,p.city,countries[p.country],tracks[p.track]].join(" ").toLowerCase();
     return request.keywords.every(word=>catalogueWords.includes(word));
   });
   const providers=subjectMatches.filter(({p})=>{
     if (request.unavailableDestination || (destinations.length && !destinations.includes(p.country))) return false;
+    if (!meetsLevel(p,profile)) return false;
     if (request.year && p.cycle!=="Check intake" && !p.cycle.includes(request.year)) return false;
     return !request.testOptional || /optional|no longer required|not normally required|free mscf assessment/i.test(p.gre??"");
   }).map(row=>{
@@ -129,6 +142,8 @@ export function queryCandidates(query,profile) {
     if (destinations.includes(p.country)) {score+=2;reason.push("Matches requested destination");}
     if (request.subjects.includes(p.track)) {
       score+=2.6;reason.push("Matches requested subject");
+    } else if (related.has(p.track)) {
+      score+=0.8;reason.push("Related subject: "+tracks[p.track]);
     }
     if (request.testOptional) reason.push("Published policy allows a route without GRE/GMAT");
     if (request.year && p.cycle.includes(request.year)) {score+=.6;reason.push("Matches stated intake year");}
