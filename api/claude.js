@@ -80,11 +80,12 @@ async function geminiCall(model, prompt, tier, webSearch, withThinking) {
 }
 
 async function askGemini(prompt, tier, webSearch) {
-  let model = webSearch ? GEMINI.search : GEMINI.text;
-  let res = await geminiCall(model, prompt, tier, webSearch, true);
-  if (!res.ok && (res.status === 404 || res.status === 400)) {
-    model = GEMINI.fallback;
-    res = await geminiCall(model, prompt, tier, webSearch, false);
+  // Try the main model, then the fallback models when a model is unknown, overloaded or out of quota.
+  const chain = [webSearch ? GEMINI.search : GEMINI.text, GEMINI.fallback, "gemini-2.5-flash-lite"].filter((m, i, a) => m && a.indexOf(m) === i);
+  let res;
+  for (const [i, model] of chain.entries()) {
+    res = await geminiCall(model, prompt, tier, webSearch, i === 0);
+    if (res.ok || ![400, 404, 429, 500, 503].includes(res.status)) break;
   }
   const data = res.data;
   if (!res.ok) throw Object.assign(new Error("upstream"), {status: res.status, type: data?.error?.status});
@@ -95,7 +96,7 @@ async function askGemini(prompt, tier, webSearch) {
   for (const c of cand.groundingMetadata?.groundingChunks || []) {
     const url = c.web?.uri; if (url && !sources.some(s => s.url === url)) sources.push({url, title: c.web?.title || url});
   }
-  return {text, sources, truncated: cand.finishReason === "MAX_TOKENS"};
+  return {text, sources, truncated: cand.finishReason === "MAX_TOKENS", model: data.modelVersion || ""};
 }
 
 module.exports = async (req, res) => {
