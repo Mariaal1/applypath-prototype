@@ -108,11 +108,16 @@ async function tavilySearch(query) {
     const r = await fetch("https://api.tavily.com/search", {
       method: "POST", signal: ctl.signal,
       headers: {"content-type": "application/json", authorization: "Bearer " + process.env.TAVILY_API_KEY},
-      body: JSON.stringify({query: query.slice(0, 380), search_depth: "basic", max_results: 8, chunks_per_source: 3, include_answer: false, exclude_domains: AGGREGATORS})
+      body: JSON.stringify({query: query.slice(0, 380), search_depth: "basic", max_results: 8, chunks_per_source: 3, include_answer: false, include_raw_content: "text", exclude_domains: AGGREGATORS})
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw Object.assign(new Error("tavily"), {status: r.status, type: d?.detail?.error || d?.error || "tavily"});
-    return (d.results || []).map(x => ({url: String(x.url || ""), title: String(x.title || x.url || ""), content: String(x.content || "").slice(0, 1500), score: Number(x.score) || 0}))
+    // Official pages keep more of their full text (scores, deadlines and fees are often far from the snippet); other pages only the snippet.
+    return (d.results || []).map(x => {
+      const url = String(x.url || ""), raw = String(x.raw_content || "").replace(/\s+/g, " ");
+      return {url, title: String(x.title || url), score: Number(x.score) || 0,
+        content: officialScore(url) && raw ? raw.slice(0, 7000) : String(x.content || "").slice(0, 1500)};
+    })
       .filter(x => /^https?:\/\//.test(x.url));
   } finally { clearTimeout(timer); }
 }
