@@ -1,6 +1,7 @@
 // Vercel serverless function: lets the hosted ApplyPath page call an LLM.
 // Provider: Gemini if GEMINI_API_KEY is set (free tier available in Google AI Studio), otherwise Claude if ANTHROPIC_API_KEY is set,
 // otherwise Vercel AI Gateway with the project's own OIDC token (no key to manage; needs AI Gateway credit on the Vercel team).
+// Web search: Tavily when TAVILY_API_KEY is set (Gemini and Gateway), otherwise Google Search grounding (Gemini) or Claude's web search.
 // Set LLM_PROVIDER=gemini or LLM_PROVIDER=anthropic to choose explicitly when both keys exist.
 // Optional model overrides: GEMINI_MODEL, GEMINI_SEARCH_MODEL, CLAUDE_MODEL_COMPLEX, CLAUDE_MODEL_DEFAULT, AI_GATEWAY_MODEL, AI_GATEWAY_MODEL_COMPLEX.
 const CLAUDE = {complex: process.env.CLAUDE_MODEL_COMPLEX || "claude-sonnet-5-5", default: process.env.CLAUDE_MODEL_DEFAULT || "claude-haiku-5-5"};
@@ -88,9 +89,56 @@ async function geminiCall(model, prompt, tier, webSearch, withThinking, share = 
   } finally { clearTimeout(timer); }
 }
 
+// ---- Web search through Tavily (TAVILY_API_KEY) ----
+// The model first turns the task into 1-3 short search queries, Tavily finds pages, and the model answers from those pages only.
+// This replaces Google Search grounding, which has its own small quota on free Gemini keys.
+async function tavilySearch(query) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch("https://api.tavily.com/search", {
+      method: "POST", signal: ctl.signal,
+      headers: {"content-type": "application/json", authorization: "Bearer " + process.env.TAVILY_API_KEY},
+      body: JSON.stringify({query: query.slice(0, 380), search_depth: "basic", max_results: 6, chunks_per_source: 3, include_answer: false})
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error("tavily"), {status: r.status, type: d?.detail?.error || d?.error || "tavily"});
+    return (d.results || []).map(x => ({url: String(x.url || ""), title: String(x.title || x.url || ""), content: String(x.content || "").slice(0, 1500), score: Number(x.score) || 0}))
+      .filter(x => /^https?:\/\//.test(x.url));
+  } finally { clearTimeout(timer); }
+}
+
+async function searchQueries(prompt, model) {
+  try {
+    const out = await model("You prepare web searches for the task below. Write 1 to 3 short search queries (max 12 words each, in English) that would find the OFFICIAL pages " +
+      "with the answer (university, scholarship or government sites). Return JSON only: {\"queries\": [string]}.\n\nTASK:\n" + prompt.slice(0, 6000), "lite");
+    const m = String(out.text || "").match(/\{[\s\S]*\}/);
+    const q = m ? JSON.parse(m[0]).queries : [];
+    const list = (Array.isArray(q) ? q : []).map(x => String(x).trim()).filter(Boolean).slice(0, 3);
+    if (list.length) return list;
+  } catch {}
+  return [prompt.replace(/\s+/g, " ").slice(0, 300)];
+}
+
+async function withTavily(prompt, tier, model) {
+  const queries = await searchQueries(prompt, model);
+  const found = (await Promise.all(queries.map(q => tavilySearch(q).catch(() => [])))).flat();
+  const byUrl = new Map();
+  for (const r of found) if (!byUrl.has(r.url) || byUrl.get(r.url).score < r.score) byUrl.set(r.url, r);
+  const results = [...byUrl.values()].sort((a, b) => b.score - a.score).slice(0, 8);
+  const context = results.length
+    ? results.map((r, i) => "[" + (i + 1) + "] " + r.title + "\nURL: " + r.url + "\n" + r.content).join("\n\n")
+    : "(The search returned nothing.)";
+  const out = await model(prompt + "\n\nWEB SEARCH RESULTS (found just now; use only these pages as sources, prefer official sites, " +
+    "give the URL of the page you rely on, and if they do not contain the answer, say it was not found instead of guessing):\n\n" + context, tier);
+  return {...out, sources: results.map(r => ({url: r.url, title: r.title})), search: "tavily", queries};
+}
+
 async function askGemini(prompt, tier, webSearch) {
+  if (webSearch && process.env.TAVILY_API_KEY) return withTavily(prompt, tier, (p, t) => askGemini(p, t, false));
   // Try the main model, then the fallback models when a model is unknown, overloaded or out of quota.
-  const chain = [webSearch ? GEMINI.search : GEMINI.text, GEMINI.fallback, GEMINI.last].filter((m, i, a) => m && a.indexOf(m) === i);
+  // "lite": small helper tasks (search queries) go to the cheapest model first to save quota.
+  const chain = (tier === "lite" ? [GEMINI.last, GEMINI.fallback] : [webSearch ? GEMINI.search : GEMINI.text, GEMINI.fallback, GEMINI.last]).filter((m, i, a) => m && a.indexOf(m) === i);
+  if (tier === "lite") tier = "default";
   let res;
   for (const [i, model] of chain.entries()) {
     const t0 = Date.now();
@@ -134,7 +182,8 @@ module.exports = async (req, res) => {
     const enabled = which === "gateway" ? await gatewayWorks(req) : Boolean(which);
     // reason helps the site owner see what is missing; it never contains a key or token
     const reason = enabled ? "" : which === "gateway" ? "AI Gateway: " + (gatewayCheck.why || "unavailable") : "No GEMINI_API_KEY / ANTHROPIC_API_KEY and no Vercel OIDC token";
-    return res.status(200).json({enabled, webSearch: enabled && which !== "gateway", provider: enabled ? which : null, reason, version: 2});
+    const search = !enabled ? null : process.env.TAVILY_API_KEY && which !== "anthropic" ? "tavily" : which === "gateway" ? null : which === "gemini" ? "google" : "claude";
+    return res.status(200).json({enabled, webSearch: Boolean(search), search, provider: enabled ? which : null, reason, version: 3});
   }
   if (req.method !== "POST") return res.status(405).json({error: "method"});
   if (!which) return res.status(503).json({error: "not_configured"});
@@ -153,6 +202,7 @@ module.exports = async (req, res) => {
   try {
     const out = which === "gemini" ? await askGemini(prompt, tier, Boolean(body.webSearch))
       : which === "anthropic" ? await askClaude(prompt, tier, Boolean(body.webSearch))
+      : body.webSearch && process.env.TAVILY_API_KEY ? await withTavily(prompt, tier, (p, t) => askGateway(p, t, gatewayToken(req)))
       : await askGateway(prompt, tier, gatewayToken(req));
     if (which === "gateway") gatewayCheck = {at: Date.now(), ok: true, why: ""};
     return res.status(200).json({...out, provider: which});
