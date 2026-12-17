@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f4f6f1">
   <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
   <title>ApplyPath · Graduate admissions planner</title>
-  <link rel="stylesheet" href="./style.css?v=p23">
+  <link rel="stylesheet" href="./style.css?v=p25">
   <script src="./claude-shim.js?v=p17"></script>
-  <script type="module" src="./app.mjs?v=p24"></script>
+  <script type="module" src="./app.mjs?v=p25"></script>
 </head>
 <body>
   <header class="mast">
@@ -145,12 +145,12 @@
           <label>Search<input id="search" type="search" placeholder="University, programme or city"></label>
           <label>Country<select id="country"><option value="all">All countries</option></select></label>
           <label>Subject<select id="track"><option value="all">All subjects</option></select></label>
+          <button type="button" class="secondary choice-ai" id="choice-ai-toggle" aria-expanded="false" aria-controls="choice-ai-panel">AI search</button>
         </div>
-        <details class="choice-tools">
-          <summary>Search beyond the catalogue with AI</summary>
+        <div id="choice-ai-panel" class="choice-tools" role="region" aria-label="AI programme search" hidden>
           <div id="funding"></div>
           <div id="lookup"></div>
-        </details>
+        </div>
         <div class="result-bar"><div><strong id="result-count" aria-live="polite"></strong><p class="hint" id="rank-status"></p></div></div>
         <div id="match-extra" class="match-extra"></div>
         <div id="cards" class="cards"></div>

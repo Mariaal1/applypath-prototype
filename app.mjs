@@ -804,6 +804,12 @@ $("example").addEventListener("click",()=>{
   setProgrammeView("recommended",true);
   show("catalogue");
 });
+$("choice-ai-toggle").addEventListener("click",event=>{
+  const panel=$("choice-ai-panel");
+  panel.hidden=!panel.hidden;
+  event.currentTarget.setAttribute("aria-expanded",String(!panel.hidden));
+  if (!panel.hidden) $("fund-q")?.focus();
+});
 $("expand-matches").addEventListener("click",()=>{
   state.visibleProgrammes+=PAGE_SIZE;
   if (databaseTotal>databaseRows.length && !databaseLoading) loadDatabaseProgrammes(databaseFilters(),databaseRows.length,databaseQueryId);
