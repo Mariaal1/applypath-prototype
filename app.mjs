@@ -10,8 +10,8 @@ import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=1";
 import {renderFunding,autoSearch} from "./funding.mjs?v=1";
 import {renderExamAdvice} from "./exams.mjs?v=1";
 import {mountAccount,renderInbox,inboxCount,account,saveAccount} from "./inbox.mjs?v=1";
-import * as server from "./server.mjs?v=1";
-import {mountServerAccount,mountProgrammeDb} from "./dbui.mjs?v=1";
+import * as server from "./server.mjs?v=2";
+import {mountServerAccount,mountProgrammeDb} from "./dbui.mjs?v=2";
 import {openPlans,canShortlist,canWrite,markWritten,plan,isPaid,FREE_PROGRAMMES} from "./plans.mjs?v=1";
 import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=1";
 loadCustomProgrammes();
@@ -1149,7 +1149,7 @@ function addToShortlistRec(p) {
 function openAccountWith(message) { setTimeout(()=>openAccountNow(message),0); }
 function openAccountNow(message) {
   toggleAccount(true);
-  const sw=$("account").querySelector("#auth-switch"); if (sw && /Create/.test(sw.textContent)) sw.click();
+  const sw=$("account").querySelector('[data-mode="signup"]'); if (sw) sw.click();
   const m=$("account").querySelector(".auth-msg"); if (m && message) m.textContent=message;
 }
 function showPlans(reason) {

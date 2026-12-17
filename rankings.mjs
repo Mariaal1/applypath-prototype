@@ -7,7 +7,7 @@ export const rankingSources = {
   ft: {name: "FT Masters in Finance 2026", short: "FT MiF 2026", url: "https://rankings.ft.com/rankings/3036/masters-in-finance-pre-experience-2026"}
 };
 
-const bySchool = {
+export const bySchool = {
   "Carnegie Mellon University": {qs: 55},
   "UC Berkeley Haas": {qs: 20},
   "University of Oxford · Saïd": {qs: 4, ft: 13},

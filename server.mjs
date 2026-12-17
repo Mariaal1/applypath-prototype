@@ -80,15 +80,30 @@ export async function signup(name, email, password) {
   const out = await post("./api/auth", {action: "signup", name, email, password});
   info = {...info, user: out.user};
   patchStorage(); await push();
-  return out.user;
+  return out;
 }
 export async function login(email, password) {
   const out = await post("./api/auth", {action: "login", email, password});
   info = {...info, user: out.user};
   const reload = await adoptServerState();
   patchStorage();
-  return {user: out.user, reload};
+  return {...out, reload};
 }
+export async function verify(code) {
+  const out = await post("./api/auth", {action: "verify", code});
+  info = {...info, user: out.user};
+  return out.user;
+}
+export const resend = () => post("./api/auth", {action: "resend"});
+export const forgot = email => post("./api/auth", {action: "forgot", email});
+export async function reset(email, code, password) {
+  const out = await post("./api/auth", {action: "reset", email, code, password});
+  info = {...info, user: out.user};
+  const reload = await adoptServerState();
+  patchStorage();
+  return {...out, reload};
+}
+export const emailMode = () => info?.email || "demo";
 export async function logout() {
   clearTimeout(timer);
   await push().catch(() => {});

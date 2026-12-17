@@ -16,14 +16,24 @@
 Демо-пароли лежат в открытом репозитории, поэтому это только для показа. Настоящие пароли пользователей хранятся в базе в виде хэша (scrypt), их никто не видит.
 
 ## Где база данных
-Vercel → проект **applypath-prototype** → вкладка **Storage** → **applypath-db** → **Open in Neon** → Tables.
+Vercel → проект **applypath-prototype** → **Storage** → **applypath-db** → **Data Editor** (таблицы) или **Query** (SQL).
 
-Таблицы:
-- `users` — аккаунты (почта, имя, тариф, хэш пароля, дата регистрации, последний вход)
-- `user_state` — всё, что пользователь сделал в приложении (JSON)
-- `universities` — 10 259 университетов мира
-- `programmes` — программы: 70 проверенных вручную + найденные ИИ-поиском пользователей (+ открытый набор, если загрузим)
-- `meta` — служебная
+Самое удобное для просмотра — два готовых представления (во вкладке Query):
+```sql
+select * from v_applicants;   -- кто зарегистрирован: предмет, диплом, GPA, тесты, страны, бюджет, сколько заявок и эссе
+select * from v_strategy;     -- стратегии: вуз, программа, статус, дедлайн, выполненные задачи, готовые эссе, письма
+```
+Остальные таблицы: `users`, `applicant_profiles`, `test_scores`, `applications`, `application_tasks`, `application_documents`, `essays`, `essay_interview_answers`, `letter_threads`, `letter_messages`, `letter_todos`, `subscriptions`, `email_codes`, а также справочники `countries`, `universities`, `programmes`, `programme_requirements`, `programme_deadlines`, `scholarships`. Подробно — в `docs/DATABASE.md`.
+
+## Регистрация и код на почту
+При регистрации пользователь получает 6-значный код подтверждения (действует 15 минут, 5 попыток). Есть «Forgot password?» — сброс пароля тоже по коду.
+
+Чтобы коды реально приходили на почту:
+1. Зарегистрируйся на resend.com (бесплатно 3 000 писем в месяц) → API Keys → создай ключ.
+2. Vercel → Settings → Environment Variables → `RESEND_API_KEY` = ключ → Save → Redeploy.
+3. Пока не подтверждён свой домен, Resend отправляет письма только на почту владельца аккаунта Resend. Для всех пользователей: Resend → Domains → добавь свой домен и укажи `EMAIL_FROM`, например `ApplyPath <hello@твой-домен>`.
+
+Пока ключа нет, сайт показывает код прямо на экране с пометкой, что отправка почты не включена — так весь процесс можно проверить.
 
 ## Как устроено
 ```

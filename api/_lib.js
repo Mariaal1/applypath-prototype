@@ -21,86 +21,36 @@ function db() {
   return pool;
 }
 
-const SCHEMA = `
-create table if not exists users (
-  id serial primary key,
-  email text not null unique,
-  name text not null default '',
-  pass_hash text not null,
-  plan text not null default 'free',
-  created_at timestamptz not null default now(),
-  last_login timestamptz
-);
-create table if not exists user_state (
-  user_id int primary key references users(id) on delete cascade,
-  data jsonb not null default '{}'::jsonb,
-  updated_at timestamptz not null default now()
-);
-create table if not exists universities (
-  id serial primary key,
-  name text not null,
-  country_code text not null default '',
-  country text not null default '',
-  web text not null default ''
-);
-create index if not exists universities_name on universities (lower(name));
-create unique index if not exists universities_uniq on universities (name, country_code);
-create table if not exists programmes (
-  id text primary key,
-  university text not null,
-  title text not null,
-  country_code text not null default '',
-  country text not null default '',
-  city text not null default '',
-  track text not null default '',
-  subject text not null default '',
-  tuition_eur numeric,
-  tuition_text text,
-  duration text,
-  language text,
-  source text,
-  origin text not null default 'curated',
-  data jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now()
-);
-create index if not exists programmes_country on programmes (country_code);
-create index if not exists programmes_track on programmes (track);
-create index if not exists programmes_title on programmes (lower(title));
-create table if not exists meta (key text primary key, value text not null);
-create table if not exists profiles (
-  user_id int primary key references users(id) on delete cascade,
-  want_subject text, want_details text, countries text, entry_year text,
-  degree text, background text, gpa text, work_experience text,
-  gre_gmat text, gre_score text, english text, ielts text,
-  level text, budget text, funding text, lives_in text, career_goal text,
-  updated_at timestamptz not null default now()
-);
-create table if not exists shortlist (
-  user_id int not null references users(id) on delete cascade,
-  programme_id text not null,
-  university text, programme text, country text, deadline text, tasks_done int not null default 0,
-  primary key (user_id, programme_id)
-);
-create table if not exists essays (
-  user_id int not null references users(id) on delete cascade,
-  programme_id text not null, kind text not null,
-  university text, programme text, words int, text text, interview_answers int,
-  primary key (user_id, programme_id, kind)
-);
-create table if not exists letters (
-  id serial primary key,
-  user_id int not null references users(id) on delete cascade,
-  programme_id text, university text, admissions_email text,
-  direction text, sent_on text, subject text, body text, ai_summary text
-);
-create index if not exists letters_user on letters (user_id);
-`;
-
+// ---- migrations: db/migrations/NNN_name.sql, applied once each, in order ----
+const fs = require("fs");
+const path = require("path");
+const MIG_DIR = path.join(__dirname, "..", "db", "migrations");
 let ready = null;
-function ensureSchema() {
+async function migrate() {
   const p = db();
-  if (!p) return Promise.resolve(false);
-  if (!ready) ready = p.query(SCHEMA).then(() => true).catch(e => { ready = null; throw e; });
+  await p.query("create table if not exists schema_migrations (version text primary key, applied_at timestamptz not null default now())");
+  const done = new Set((await p.query("select version from schema_migrations")).rows.map(r => r.version));
+  const files = fs.existsSync(MIG_DIR) ? fs.readdirSync(MIG_DIR).filter(f => /^\d+_.*\.sql$/.test(f)).sort() : [];
+  for (const f of files) {
+    if (done.has(f)) continue;
+    const client = await p.connect();
+    try {
+      await client.query("begin");
+      await client.query("select pg_advisory_xact_lock(4242)");
+      const again = await client.query("select 1 from schema_migrations where version = $1", [f]);
+      if (!again.rowCount) {
+        await client.query(fs.readFileSync(path.join(MIG_DIR, f), "utf8"));
+        await client.query("insert into schema_migrations (version) values ($1)", [f]);
+      }
+      await client.query("commit");
+    } catch (e) { await client.query("rollback").catch(() => {}); throw e; }
+    finally { client.release(); }
+  }
+  return true;
+}
+function ensureSchema() {
+  if (!db()) return Promise.resolve(false);
+  if (!ready) ready = migrate().catch(e => { ready = null; throw e; });
   return ready;
 }
 
@@ -153,7 +103,7 @@ function clearSession(res) {
 async function currentUser(req) {
   const s = verify(cookies(req)[COOKIE]);
   if (!s) return null;
-  const r = await db().query("select id, email, name, plan, created_at from users where id = $1", [s.uid]);
+  const r = await db().query("select id, email, name, plan, email_verified, created_at from users where id = $1", [s.uid]);
   return r.rows[0] || null;
 }
 
@@ -179,66 +129,154 @@ function limited(req, bucket, max, windowMs = 60000) {
   return list.length > max;
 }
 
-// Copies the user's saved planner state into readable tables (profiles, shortlist, essays, letters)
-// so the data can be browsed in the database console.
+// Writes the user's planner snapshot into the normalised tables (profile, tests, applications,
+// tasks, documents, essays, letters, subscription). Runs on every save; one transaction per user.
 const parse = s => { try { return typeof s === "string" ? JSON.parse(s) : (s || {}); } catch { return {}; } };
+const num = v => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : null; };
+async function ensureProgramme(client, rec) {
+  // Programmes the user added from AI search / dataset that are not yet in the reference tables.
+  const ex = await client.query("select 1 from programmes where id = $1", [rec.id]);
+  if (ex.rowCount) return true;
+  if (!rec.school || !rec.degree) return false;
+  const cc = String(rec.country || "").toUpperCase().slice(0, 2) || null;
+  if (cc) await client.query("insert into countries (code, name) values ($1, $2) on conflict do nothing", [cc, rec.countryName || cc]);
+  const u = await client.query(`insert into universities (name, country_code) values ($1, $2)
+    on conflict (name, country_code) do update set name = excluded.name returning id`, [rec.school, cc]);
+  await client.query(`insert into programmes (id, university_id, title, subject_code, city, official_url, intake, origin)
+    values ($1,$2,$3,$4,$5,$6,$7,'user') on conflict do nothing`,
+    [rec.id, u.rows[0].id, rec.degree, ["quant","finance","econ","data","computing","management","marketing","policy"].includes(rec.track) ? rec.track : "other",
+     rec.city || null, /^https:/.test(rec.source || "") ? rec.source : null, rec.cycle || null]);
+  return true;
+}
 async function materialize(userId, data) {
   const p = db(); if (!p) return;
   const keys = data?.keys || {};
   const full = parse(keys["applypath.full.v1"]), pr = full.profile || {};
   const coach = parse(keys["applypath.coach.v2"]), mail = parse(keys["applypath.mail.v1"]);
+  const docs = parse(keys["applypath.docs.v1"]), plan = parse(keys["applypath.plan.v1"]);
   const custom = parse(keys["applypath.custom.v1"]);
-  const ids = Array.isArray(full.shortlist) ? full.shortlist.slice(0, 100) : [];
-  const known = {};
-  if (ids.length) {
-    const r = await p.query("select id, university, title, country, data->'dates' as dates from programmes where id = any($1)", [ids]);
-    const today = new Date().toISOString().slice(0, 10);
-    for (const x of r.rows) {
-      const next = (Array.isArray(x.dates) ? x.dates : []).map(d => Array.isArray(d) ? d : [d.date, d.label]).find(d => d[0] >= today);
-      known[x.id] = {school: x.university, degree: x.title, country: x.country, next: next ? next[0] + " (" + next[1] + ")" : null};
-    }
-  }
-  for (const c of Array.isArray(custom) ? custom : []) if (c && c.id && !known[c.id]) known[c.id] = {school: c.school, degree: c.degree, country: c.countryName || c.country};
-  const done = Array.isArray(full.completed) ? full.completed : [];
+  const customById = Object.fromEntries((Array.isArray(custom) ? custom : []).filter(c => c && c.id).map(c => [c.id, c]));
   const client = await p.connect();
   try {
     await client.query("begin");
-    await client.query(`insert into profiles (user_id, want_subject, want_details, countries, entry_year, degree, background, gpa, work_experience, gre_gmat, gre_score, english, ielts, level, budget, funding, lives_in, career_goal, updated_at)
+    const budget = pr.budget === "free" ? 0 : pr.budget && pr.budget !== "any" ? Number(pr.budget) : null;
+    await client.query(`insert into applicant_profiles (user_id, target_subject, target_details, entry_year, any_country, degree_title, degree_field, gpa, gpa_scale,
+        work_experience_years, gre_gmat_plan, english_status, ranking_source, ranking_max, budget_eur_year, funding, lives_in_russia, career_goal, updated_at)
       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18, now())
-      on conflict (user_id) do update set want_subject=excluded.want_subject, want_details=excluded.want_details, countries=excluded.countries, entry_year=excluded.entry_year,
-      degree=excluded.degree, background=excluded.background, gpa=excluded.gpa, work_experience=excluded.work_experience, gre_gmat=excluded.gre_gmat, gre_score=excluded.gre_score,
-      english=excluded.english, ielts=excluded.ielts, level=excluded.level, budget=excluded.budget, funding=excluded.funding, lives_in=excluded.lives_in, career_goal=excluded.career_goal, updated_at=now()`,
-      [userId, pr.track || null, pr.interest || null, pr.countryAny ? "anywhere" : (pr.countries || []).join(", ") || "all", pr.year || null,
-        pr.degreeTitle || null, pr.background || null, pr.gpa ? pr.gpa + "/" + (pr.gpaScale || 5) : (pr.grades || null), pr.workYears || null,
-        pr.test || null, pr.greScore || null, pr.english || null, pr.ieltsScore || null,
-        pr.rankMax && pr.rankMax !== "any" ? "top " + pr.rankMax + " (" + (pr.rankSource || "qs") + ")" : "any", pr.budget || null, pr.funding || null, pr.residence || null, pr.goal || null]);
-    await client.query("delete from shortlist where user_id = $1", [userId]);
-    for (const id of ids) {
-      const k = known[id] || {}, dl = full.deadlines?.[id]?.date ? full.deadlines[id].date + " (chosen)" : (k.next || "check official page");
-      const n = done.filter(t => String(t).startsWith(id + ":") || String(t).includes(id)).length;
-      await client.query("insert into shortlist (user_id, programme_id, university, programme, country, deadline, tasks_done) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing",
-        [userId, id, k.school || null, k.degree || null, k.country || null, dl, n]);
-    }
-    await client.query("delete from essays where user_id = $1", [userId]);
-    for (const [key, s] of Object.entries(coach || {})) {
-      if (!s || !s.draft) continue;
-      const [pid, kind] = key.split(":"); const k = known[pid] || {};
-      await client.query("insert into essays (user_id, programme_id, kind, university, programme, words, text, interview_answers) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing",
-        [userId, pid, kind === "sop" ? "statement of purpose" : kind === "notes" ? "essay notes" : "motivation letter", k.school || null, k.degree || null,
-          String(s.draft).split(/\s+/).filter(Boolean).length, String(s.draft).slice(0, 20000), (s.turns || []).filter(t => t.a).length]);
-    }
-    await client.query("delete from letters where user_id = $1", [userId]);
-    for (const [pid, t] of Object.entries(mail || {})) {
-      const k = known[pid] || {};
-      for (const i of (t && t.items) || []) {
-        await client.query("insert into letters (user_id, programme_id, university, admissions_email, direction, sent_on, subject, body, ai_summary) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-          [userId, pid, k.school || null, t.contact || null, i.dir === "in" ? "from university" : (i.status === "sent" ? "to university (sent)" : "to university (draft)"),
-            i.date || null, i.subject || null, String(i.body || "").slice(0, 8000), i.summary || null]);
+      on conflict (user_id) do update set target_subject=excluded.target_subject, target_details=excluded.target_details, entry_year=excluded.entry_year,
+        any_country=excluded.any_country, degree_title=excluded.degree_title, degree_field=excluded.degree_field, gpa=excluded.gpa, gpa_scale=excluded.gpa_scale,
+        work_experience_years=excluded.work_experience_years, gre_gmat_plan=excluded.gre_gmat_plan, english_status=excluded.english_status,
+        ranking_source=excluded.ranking_source, ranking_max=excluded.ranking_max, budget_eur_year=excluded.budget_eur_year, funding=excluded.funding,
+        lives_in_russia=excluded.lives_in_russia, career_goal=excluded.career_goal, updated_at=now()`,
+      [userId, ["quant","finance","econ","data","computing","management","marketing","policy"].includes(pr.track) ? pr.track : null, pr.interest || null,
+       num(pr.year), pr.countryAny === "1", pr.degreeTitle || null, pr.background || null, num(pr.gpa), num(pr.gpaScale), num(pr.workYears),
+       pr.test || null, pr.english || null, pr.rankSource || null, pr.rankMax && pr.rankMax !== "any" ? Number(pr.rankMax) : null, budget,
+       pr.funding || null, pr.residence ? pr.residence !== "abroad" : null, pr.goal || null]);
+
+    await client.query("delete from applicant_countries where user_id = $1", [userId]);
+    for (const cc of pr.countryAny === "1" ? [] : (pr.countries || []).slice(0, 60))
+      await client.query("insert into applicant_countries (user_id, country_code) select $1, code from countries where code = $2 on conflict do nothing", [userId, cc]);
+
+    await client.query("delete from test_scores where user_id = $1", [userId]);
+    const gre = String(pr.greScore || "").trim();
+    if (gre) await client.query("insert into test_scores values ($1,$2,$3)", [userId, Number(gre) > 340 ? "GMAT" : "GRE", gre]);
+    if (pr.ieltsScore) await client.query("insert into test_scores values ($1,'IELTS',$2)", [userId, String(pr.ieltsScore)]);
+
+    // applications = shortlist
+    const ids = Array.isArray(full.shortlist) ? full.shortlist.slice(0, 100) : [];
+    const keep = [];
+    for (const [i, id] of ids.entries()) {
+      if (!(await ensureProgramme(client, customById[id] || {id}))) continue;
+      const dl = full.deadlines?.[id];
+      const off = dl?.date ? null : (await client.query("select deadline from programme_deadlines where programme_id = $1 and deadline >= current_date order by deadline limit 1", [id])).rows[0];
+      const a = await client.query(`insert into applications (user_id, programme_id, priority, target_deadline, deadline_is_official, status)
+          values ($1,$2,$3,$4,$5, case when $6 then 'preparing' else 'shortlisted' end)
+        on conflict (user_id, programme_id) do update set priority=excluded.priority, target_deadline=excluded.target_deadline,
+          deadline_is_official=excluded.deadline_is_official, updated_at=now(),
+          status = case when applications.status in ('shortlisted','preparing') then excluded.status else applications.status end
+        returning id`,
+        [userId, id, i + 1, dl?.date || off?.deadline || null, dl?.date ? Boolean(dl.official) : off ? true : null,
+         Boolean(coach[id + ":sop"]?.draft || coach[id + ":motivation"]?.draft)]);
+      const appId = a.rows[0].id; keep.push(appId);
+
+      await client.query("delete from application_tasks where application_id = $1", [appId]);
+      for (const t of (Array.isArray(full.completed) ? full.completed : []).filter(t => String(t).includes(id)))
+        await client.query("insert into application_tasks (application_id, task_key, done) values ($1,$2,true) on conflict do nothing", [appId, String(t).slice(0, 200)]);
+
+      await client.query("delete from application_documents where application_id = $1", [appId]);
+      const folder = docs?.[id];
+      for (const [item, st] of Object.entries(folder?.status || {})) {
+        const f = folder?.files?.[item];
+        await client.query("insert into application_documents (application_id, item, status, file_name) values ($1,$2,$3,$4) on conflict do nothing",
+          [appId, item.slice(0, 60), st === "ready" ? "ready" : st === "progress" ? "in_progress" : "todo", (Array.isArray(f) ? f[0]?.name : f?.name) || null]);
+      }
+
+      await client.query("delete from essays where application_id = $1", [appId]);
+      for (const kind of ["sop", "motivation", "notes"]) {
+        const s = coach[id + ":" + kind];
+        if (!s || (!s.draft && !(s.turns || []).length)) continue;
+        const e = await client.query("insert into essays (application_id, kind, current_text, word_count, angle) values ($1,$2,$3,$4,$5) returning id",
+          [appId, kind, s.draft || null, s.draft ? String(s.draft).split(/\s+/).filter(Boolean).length : null, s.reasoning?.angle || null]);
+        for (const [n, t] of (s.turns || []).entries())
+          await client.query("insert into essay_interview_answers (essay_id, position, question, answer) values ($1,$2,$3,$4)", [e.rows[0].id, n + 1, String(t.q || ""), t.a || null]);
+      }
+
+      await client.query("delete from letter_threads where application_id = $1", [appId]);
+      const th = mail?.[id];
+      if (th && ((th.items || []).length || th.contact)) {
+        const t = await client.query("insert into letter_threads (application_id, admissions_email) values ($1,$2) returning id", [appId, th.contact || null]);
+        for (const m of th.items || [])
+          await client.query("insert into letter_messages (thread_id, direction, status, sent_on, subject, body, ai_summary) values ($1,$2,$3,$4,$5,$6,$7)",
+            [t.rows[0].id, m.dir === "in" ? "incoming" : "outgoing", m.dir === "in" ? null : (m.status === "sent" ? "sent" : "draft"),
+             /^\d{4}-\d{2}-\d{2}$/.test(m.date || "") ? m.date : null, m.subject || null, String(m.body || ""), m.summary || null]);
+        for (const td of th.todo || []) await client.query("insert into letter_todos (thread_id, text, done) values ($1,$2,$3)", [t.rows[0].id, String(td.text || ""), Boolean(td.done)]);
       }
     }
+    await client.query("delete from applications where user_id = $1 and not (id = any($2))", [userId, keep]);
+
+    // subscription history: add a row when the plan changes
+    const planNow = plan.plan === "plus" ? "plus" : "free";
+    const last = (await client.query("select plan from subscriptions where user_id = $1 order by id desc limit 1", [userId])).rows[0];
+    if (!last || last.plan !== planNow) {
+      await client.query("update subscriptions set ends_on = current_date where user_id = $1 and ends_on is null", [userId]);
+      await client.query("insert into subscriptions (user_id, plan, started_on) values ($1,$2,$3)", [userId, planNow, /^\d{4}-\d{2}-\d{2}$/.test(plan.since || "") ? plan.since : new Date().toISOString().slice(0, 10)]);
+    }
+    await client.query("update users set plan = $2 where id = $1", [userId, planNow]);
     await client.query("commit");
   } catch (e) { await client.query("rollback").catch(() => {}); throw e; }
   finally { client.release(); }
 }
 
-module.exports = {materialize, db, dbUrl, ensureSchema, hashPassword, checkPassword, setSession, clearSession, currentUser, body, send, limited};
+// ---- email codes ----
+function newCode() { return String(crypto.randomInt(0, 1000000)).padStart(6, "0"); }
+const codeHash = (code, uid) => crypto.createHmac("sha256", key()).update(uid + ":" + code).digest("hex");
+async function issueCode(userId, purpose) {
+  const code = newCode();
+  await db().query("update email_codes set used_at = now() where user_id = $1 and purpose = $2 and used_at is null", [userId, purpose]);
+  await db().query("insert into email_codes (user_id, code_hash, purpose, expires_at) values ($1,$2,$3, now() + interval '15 minutes')", [userId, codeHash(code, userId), purpose]);
+  return code;
+}
+async function checkCode(userId, purpose, code) {
+  const r = await db().query("select id, code_hash, attempts from email_codes where user_id = $1 and purpose = $2 and used_at is null and expires_at > now() order by id desc limit 1", [userId, purpose]);
+  const row = r.rows[0];
+  if (!row) return "expired";
+  if (row.attempts >= 5) return "locked";
+  const want = Buffer.from(row.code_hash), got = Buffer.from(codeHash(String(code).trim(), userId));
+  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) { await db().query("update email_codes set attempts = attempts + 1 where id = $1", [row.id]); return "wrong"; }
+  await db().query("update email_codes set used_at = now() where id = $1", [row.id]);
+  return "ok";
+}
+// Sends with Resend (https://resend.com) when RESEND_API_KEY is set. Returns "email" or "demo".
+async function sendCodeEmail(to, code, purpose) {
+  const keyR = process.env.RESEND_API_KEY;
+  if (!keyR) return "demo";
+  const from = process.env.EMAIL_FROM || "ApplyPath <onboarding@resend.dev>";
+  const subject = purpose === "reset" ? "Your ApplyPath password reset code: " + code : "Your ApplyPath code: " + code;
+  const text = (purpose === "reset" ? "Use this code to set a new password: " : "Use this code to confirm your email: ") + code + "\n\nThe code is valid for 15 minutes. If you did not ask for it, ignore this email.";
+  const r = await fetch("https://api.resend.com/emails", {method: "POST", headers: {"content-type": "application/json", authorization: "Bearer " + keyR},
+    body: JSON.stringify({from, to: [to], subject, text})});
+  if (!r.ok) throw new Error("email failed: " + r.status + " " + (await r.text()).slice(0, 200));
+  return "email";
+}
+
+module.exports = {issueCode, checkCode, sendCodeEmail, materialize, db, dbUrl, ensureSchema, hashPassword, checkPassword, setSession, clearSession, currentUser, body, send, limited};

@@ -1,6 +1,9 @@
 {
   "functions": {
-    "api/admin.js": {"includeFiles": "{universities.json,data/**}", "maxDuration": 60},
+    "api/admin.js": {"includeFiles": "{universities.json,data/**,db/**}", "maxDuration": 60},
+    "api/auth.js": {"includeFiles": "db/**"},
+    "api/state.js": {"includeFiles": "db/**", "maxDuration": 30},
+    "api/programmes.js": {"includeFiles": "db/**"},
     "api/claude.js": {"maxDuration": 60}
   }
 }
