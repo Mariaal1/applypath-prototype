@@ -112,6 +112,13 @@ module.exports = async (req, res) => {
   const which = provider(req);
   if (req.method === "GET" && /[?&]diag=1/.test(req.url || "") && which === "gemini") {
     lastTries = [];
+    const probe = String((req.url || "").match(/[?&]probe=([^&]+)/)?.[1] || "");
+    if (probe) {
+      const list = decodeURIComponent(probe).split(",").filter(x => /^[a-z0-9.\-]+$/.test(x)).slice(0, 8);
+      const out = await Promise.all(list.map(async model => { const t0 = Date.now(); const r = await geminiCall(model, "Reply with one word: hello", "default", false, !/^gemini-2/.test(model));
+        return {model, status: r.status, error: r.ok ? "" : String(r.data?.error?.status || ""), ms: Date.now() - t0, text: r.ok ? String(r.data?.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "").slice(0, 20) : ""}; }));
+      return res.status(200).json({probe: out});
+    }
     try { await askGemini("Reply with one word: hello", "default", false); } catch {}
     let models = [];
     try {
