@@ -1,4 +1,4 @@
-// GET /api/state -> {data, updated_at}   PUT /api/state {data, plan?}
+// GET /api/state -> {data, updated_at}   PUT /api/state {data}   (the plan is changed only by POST /api/auth {action: "upgrade"})
 // Stores the signed-in user's whole planner state (profile, shortlist, plan, drafts, letters…) as JSON.
 const {db, ensureSchema, currentUser, body, send, materialize} = require("./_lib");
 
@@ -23,7 +23,6 @@ module.exports = async (req, res) => {
       await db().query(`insert into user_state (user_id, data, updated_at) values ($1, $2::jsonb, now())
         on conflict (user_id) do update set data = excluded.data, updated_at = now()`, [user.id, json]);
       try { await materialize(user.id, data); } catch (e) { console.error("materialize", e); }
-      if (["free", "plus"].includes(b.plan) && b.plan !== user.plan) await db().query("update users set plan = $1 where id = $2", [b.plan, user.id]);
       return send(res, 200, {ok: true});
     }
     return send(res, 405, {error: "method"});

@@ -103,7 +103,10 @@ function clearSession(res) {
 async function currentUser(req) {
   const s = verify(cookies(req)[COOKIE]);
   if (!s) return null;
-  const r = await db().query("select id, email, name, plan, email_verified, created_at from users where id = $1", [s.uid]);
+  // A Plus plan past its end date counts as Free.
+  const r = await db().query(`select id, email, name, email_verified, created_at, plan_until,
+      case when plan <> 'free' and plan_until is not null and plan_until < current_date then 'free' else plan end as plan
+    from users where id = $1`, [s.uid]);
   return r.rows[0] || null;
 }
 
@@ -129,6 +132,7 @@ function limited(req, bucket, max, windowMs = 60000) {
   return list.length > max;
 }
 
+const FREE_PROGRAMMES = 2;
 // Writes the user's planner snapshot into the normalised tables (profile, tests, applications,
 // tasks, documents, essays, letters, subscription). Runs on every save; one transaction per user.
 const parse = s => { try { return typeof s === "string" ? JSON.parse(s) : (s || {}); } catch { return {}; } };
@@ -153,7 +157,7 @@ async function materialize(userId, data) {
   const keys = data?.keys || {};
   const full = parse(keys["applypath.full.v1"]), pr = full.profile || {};
   const coach = parse(keys["applypath.coach.v2"]), mail = parse(keys["applypath.mail.v1"]);
-  const docs = parse(keys["applypath.docs.v1"]), plan = parse(keys["applypath.plan.v1"]);
+  const docs = parse(keys["applypath.docs.v1"]);
   const custom = parse(keys["applypath.custom.v1"]);
   const customById = Object.fromEntries((Array.isArray(custom) ? custom : []).filter(c => c && c.id).map(c => [c.id, c]));
   const client = await p.connect();
@@ -183,7 +187,11 @@ async function materialize(userId, data) {
     if (pr.ieltsScore) await client.query("insert into test_scores values ($1,'IELTS',$2)", [userId, String(pr.ieltsScore)]);
 
     // applications = shortlist
-    const ids = Array.isArray(full.shortlist) ? full.shortlist.slice(0, 100) : [];
+    // The Free limit is enforced here too, so a changed browser cannot store more programmes than the plan allows.
+    const planRow = (await client.query(`select case when plan <> 'free' and plan_until is not null and plan_until < current_date then 'free' else plan end as plan
+      from users where id = $1`, [userId])).rows[0];
+    const paid = planRow && planRow.plan !== "free";
+    const ids = Array.isArray(full.shortlist) ? full.shortlist.slice(0, paid ? 100 : FREE_PROGRAMMES) : [];
     const keep = [];
     for (const [i, id] of ids.entries()) {
       if (!(await ensureProgramme(client, customById[id] || {id}))) continue;
@@ -240,14 +248,7 @@ async function materialize(userId, data) {
     }
     await client.query("delete from applications where user_id = $1 and not (id = any($2))", [userId, keep]);
 
-    // subscription history: add a row when the plan changes
-    const planNow = plan.plan === "plus" ? "plus" : "free";
-    const last = (await client.query("select plan from subscriptions where user_id = $1 order by id desc limit 1", [userId])).rows[0];
-    if (!last || last.plan !== planNow) {
-      await client.query("update subscriptions set ends_on = current_date where user_id = $1 and ends_on is null", [userId]);
-      await client.query("insert into subscriptions (user_id, plan, started_on) values ($1,$2,$3)", [userId, planNow, /^\d{4}-\d{2}-\d{2}$/.test(plan.since || "") ? plan.since : new Date().toISOString().slice(0, 10)]);
-    }
-    await client.query("update users set plan = $2 where id = $1", [userId, planNow]);
+    // The plan is not taken from the browser state: only the upgrade action in api/auth.js changes it.
     await client.query("commit");
   } catch (e) { await client.query("rollback").catch(() => {}); throw e; }
   finally { client.release(); }

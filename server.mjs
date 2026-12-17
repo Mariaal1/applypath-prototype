@@ -104,6 +104,11 @@ export async function reset(email, code, password) {
   return {...out, reload};
 }
 export const emailMode = () => info?.email || "demo";
+export async function upgrade() {
+  const out = await post("./api/auth", {action: "upgrade"});
+  info = {...info, user: out.user};
+  return out.user;
+}
 export async function logout() {
   clearTimeout(timer);
   await push().catch(() => {});

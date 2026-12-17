@@ -6,12 +6,13 @@
 //   login  {email, password}
 //   forgot {email}                   -> emails a reset code
 //   reset  {email, code, password}   -> sets a new password and signs in
+//   upgrade                          -> Plus for one admission cycle (12 months); needs a confirmed email; demo payment
 //   logout
 const {db, ensureSchema, hashPassword, checkPassword, setSession, clearSession, currentUser, body, send, limited,
   issueCode, checkCode, sendCodeEmail} = require("./_lib");
 
 const validEmail = e => /^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$/.test(e);
-const publicUser = u => u && ({id: u.id, email: u.email, name: u.name, plan: u.plan, email_verified: u.email_verified, created_at: u.created_at});
+const publicUser = u => u && ({id: u.id, email: u.email, name: u.name, plan: u.plan, plan_until: u.plan_until || null, email_verified: u.email_verified, created_at: u.created_at});
 const emailMode = () => process.env.RESEND_API_KEY ? "email" : "demo";
 
 async function deliver(user, purpose) {
@@ -34,6 +35,17 @@ module.exports = async (req, res) => {
     if (action === "logout") { clearSession(res); return send(res, 200, {ok: true}); }
     if (limited(req, "auth", 15)) return send(res, 429, {error: "Too many attempts. Wait a minute and try again."});
 
+    if (action === "upgrade") {
+      const u = await currentUser(req);
+      if (!u) return send(res, 401, {error: "Create an account or sign in first."});
+      if (!u.email_verified) return send(res, 403, {error: "Confirm your email first.", needsVerification: true});
+      if (u.plan !== "free") return send(res, 200, {user: publicUser(u)});
+      // Prototype: the payment is simulated. A real payment provider would call this only after a confirmed charge.
+      await db().query("update subscriptions set ends_on = current_date where user_id = $1 and ends_on is null", [u.id]);
+      await db().query("insert into subscriptions (user_id, plan, started_on, ends_on, payment_ref) values ($1, 'plus', current_date, current_date + interval '12 months', 'demo-no-charge')", [u.id]);
+      await db().query("update users set plan = 'plus', plan_until = current_date + interval '12 months' where id = $1", [u.id]);
+      return send(res, 200, {user: publicUser(await currentUser(req))});
+    }
     if (action === "verify" || action === "resend") {
       const u = await currentUser(req);
       if (!u) return send(res, 401, {error: "Sign in first."});

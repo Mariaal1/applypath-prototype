@@ -12,7 +12,7 @@ import {renderExamAdvice} from "./exams.mjs?v=p16";
 import {mountAccount,renderInbox,inboxCount,account,saveAccount} from "./inbox.mjs?v=p16";
 import * as server from "./server.mjs?v=p16";
 import {mountServerAccount,mountProgrammeDb} from "./dbui.mjs?v=p16";
-import {openPlans,canShortlist,canWrite,markWritten,plan,isPaid,FREE_PROGRAMMES} from "./plans.mjs?v=p16";
+import {openPlans,canShortlist,canWrite,markWritten,plan,isPaid,useServerPlan,FREE_PROGRAMMES} from "./plans.mjs?v=p16";
 import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=p16";
 loadCustomProgrammes();
 import {curriculum,sampleLetter,interviewQuestions,notesOnlyEssays,prepareInterviewDraft,composeInterviewDraft,sopFollowUpPrompt,readSopFollowUp,sopDraftPrompts,composeAssistedSop} from "./letter.mjs?v=p16";
@@ -1148,14 +1148,18 @@ function addToShortlistRec(p) {
   if (state.active==="match") renderMatch(); else if (state.active==="catalogue") renderCatalogue();
   return true;
 }
-function openAccountWith(message) { setTimeout(()=>openAccountNow(message),0); }
-function openAccountNow(message) {
+let resumePlans=false; // the user came to the account from "Get Plus": bring the plans back once the email is confirmed
+function openAccountWith(message,need) { resumePlans=Boolean(need); setTimeout(()=>openAccountNow(message,need),0); }
+function openAccountNow(message,need) {
   toggleAccount(true);
-  const sw=$("account").querySelector('[data-mode="signup"]'); if (sw) sw.click();
+  // a signed-in user who has not confirmed the email sees the code screen, everyone else the sign-up form
+  if (need!=="verify") { const sw=$("account").querySelector('[data-mode="signup"]'); if (sw) sw.click(); }
   const m=$("account").querySelector(".auth-msg"); if (m && message) m.textContent=message;
 }
 function showPlans(reason) {
-  openPlans({reason,account,needsAccount:()=>server.online() && !server.user(),openAccount:openAccountWith,saveAccount:(n,e)=>{ saveAccount(n,e); $("account").renderAccount?.(); syncAccountButton(); },
+  openPlans({reason,account,openAccount:openAccountWith,
+    needsAccount:()=>!server.online()?"":!server.user()?"account":!server.user().email_verified?"verify":"",
+    upgrade:server.online()?async()=>{ const u=await server.upgrade(); useServerPlan(u.plan); return u; }:null,saveAccount:(n,e)=>{ saveAccount(n,e); $("account").renderAccount?.(); syncAccountButton(); },
     onUpgrade:()=>{ syncAccountButton(); $("account").renderAccount?.(); syncPlanUI(); if (state.active) show(state.active,false); }});
 }
 function syncPlanUI() {
@@ -1188,7 +1192,9 @@ document.addEventListener("click",e=>{ if (!$("account-pop").hidden && e.target.
 document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("account-pop").hidden) { toggleAccount(false); $("account-btn").focus(); } });
 server.detect().then(info=>{
   if (!info.db) return;
-  mountServerAccount($("account"),{onChange:()=>{ syncAccountButton(); },onPlans:()=>{ toggleAccount(false); showPlans(""); },planLabel:()=>isPaid()?"Plus":"Free"});
+  useServerPlan(info.user?.plan||"free");
+  mountServerAccount($("account"),{onChange:()=>{ useServerPlan(server.user()?.plan||"free"); syncAccountButton(); if (state.active) show(state.active,false);
+      if (resumePlans && server.user()?.email_verified) { resumePlans=false; toggleAccount(false); showPlans("Your email is confirmed. Now choose your plan."); } },onPlans:()=>{ toggleAccount(false); showPlans(""); },planLabel:()=>isPaid()?"Plus":"Free"});
   server.onSyncStatus(s=>{ const n=document.getElementById("sync-note"); if (n) n.textContent = s==="saving"?"Saving to your account…":s==="saved"?"All changes saved to your account.":"Could not save — check your connection."; });
   if (info.user) { server.startSync(); const a=account(); if (a.email!==info.user.email) saveAccount(info.user.name,info.user.email); }
   syncAccountButton();

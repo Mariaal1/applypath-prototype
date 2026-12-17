@@ -15,7 +15,10 @@ export const PLANS = [
     items: ["Everything in Plus", "Human expert review of your CV and statements", "One 45-minute strategy call", "Priority on the strongest AI model"]}
 ];
 
-export const plan = () => read().plan || "free";
+// On the website the server decides the plan (useServerPlan); the browser copy is only used where there is no backend (claude.ai demo).
+let serverPlan = null;
+export function useServerPlan(p) { serverPlan = p ? (p === "free" ? "free" : "plus") : null; }
+export const plan = () => serverPlan ?? (read().plan || "free");
 export const isPaid = () => plan() !== "free";
 export function setPlan(id) { write({...read(), plan: id, since: new Date().toISOString().slice(0, 10)}); }
 export function canShortlist(count) { return isPaid() || count < FREE_PROGRAMMES; }
@@ -58,9 +61,9 @@ export function openPlans(ctx = {}) {
           '<label>Email<input id="pl-email" type="email" maxlength="120" autocomplete="email" value="' + esc(acc.email || "") + '"></label>' +
           '<p class="hint" role="status">' + esc(msg) + '</p><div class="actions"><button type="button" class="primary" id="pl-signup">Continue</button><button type="button" class="text-link" data-back>Back</button></div>'
         : step === "pay"
-        ? '<h2>Plus · 10 000 ₽ for this admission cycle</h2><p>Account: <strong>' + esc((ctx.account?.() || {}).email || "") + '</strong></p>' +
+        ? '<h2>Plus · ' + esc(PLANS.find(p => p.id === "plus").price) + ' for this admission cycle</h2><p>Account: <strong>' + esc((ctx.account?.() || {}).email || "") + '</strong></p>' +
           '<p class="hint">This is a prototype, so the payment step is simulated and nothing is charged.</p>' +
-          '<div class="actions"><button type="button" class="primary" id="pl-pay">Confirm (demo, no charge)</button><button type="button" class="text-link" data-back>Back</button></div>'
+          '<p class="hint pay-msg" role="status"></p><div class="actions"><button type="button" class="primary" id="pl-pay">Confirm (demo, no charge)</button><button type="button" class="text-link" data-back>Back</button></div>'
         : '<h2>Welcome to Plus 🎉</h2><p>Unlimited programmes, statements and letters are unlocked for this admission cycle.</p><div class="actions"><button type="button" class="primary" id="pl-done">Continue</button></div>');
     dlg.querySelector("input,button.primary,button")?.focus();
   };
@@ -70,7 +73,8 @@ export function openPlans(ctx = {}) {
     if (b.classList.contains("plans-close")) dlg.close();
     if ("back" in b.dataset) draw("plans");
     if (b.dataset.choose) {
-      if (ctx.needsAccount?.()) { dlg.close(); ctx.openAccount?.("Create a free account first — your plan is tied to it."); return; }
+      const need = ctx.needsAccount?.();
+      if (need) { dlg.close(); ctx.openAccount?.(need === "verify" ? "Confirm your email first — Plus is tied to your account." : "Create a free account first — your plan is tied to it.", need); return; }
       (ctx.account?.() || {}).email ? draw("pay") : draw("signup");
     }
     if (b.id === "pl-signup") {
@@ -78,7 +82,15 @@ export function openPlans(ctx = {}) {
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { draw("signup", "Enter a valid email address."); return; }
       ctx.saveAccount?.(name, email); draw("pay");
     }
-    if (b.id === "pl-pay") { setPlan("plus"); draw("done"); ctx.onUpgrade?.(); }
+    if (b.id === "pl-pay") {
+      if (ctx.upgrade) {
+        b.disabled = true;
+        ctx.upgrade().then(() => { setPlan("plus"); draw("done"); ctx.onUpgrade?.(); })
+          .catch(err => { b.disabled = false; const st = dlg.querySelector(".pay-msg"); if (st) st.textContent = err.message || "Could not switch on Plus. Try again."; });
+        return;
+      }
+      setPlan("plus"); draw("done"); ctx.onUpgrade?.();
+    }
     if (b.id === "pl-done") dlg.close();
   };
   draw();

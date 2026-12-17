@@ -67,7 +67,7 @@ erDiagram
 **Accounts**
 - `users` — email (unique), name, password hash (scrypt), plan, `email_verified`.
 - `email_codes` — 6-digit codes for email confirmation and password reset (stored hashed, valid 15 minutes, max 5 attempts).
-- `subscriptions` — plan history (free → plus). `payment_ref` stays empty until real payments exist.
+- `subscriptions` — plan history; Plus is written only by the server's upgrade action (12 months, demo payment marked `demo-no-charge`). `users.plan` + `users.plan_until` are the single source of truth; the Free limit of 2 programmes is also enforced on the server.
 - `user_state` — a full JSON snapshot of the app. It restores the app on a new device and lets the app work offline.
 
 **Views for reading**
