@@ -36,12 +36,13 @@ async function askGateway(prompt, tier, token) {
 }
 
 // The gateway only works once the Vercel team has AI Gateway credit, so check it with a tiny call and remember the answer for 10 minutes.
-let gatewayCheck = {at: 0, ok: false};
+let gatewayCheck = {at: 0, ok: false, why: ""};
 async function gatewayWorks(req) {
   if (Date.now() - gatewayCheck.at < 600000) return gatewayCheck.ok;
-  let ok = false;
-  try { ok = Boolean((await askGateway("Reply with the word OK.", "default", gatewayToken(req))).text); } catch { ok = false; }
-  gatewayCheck = {at: Date.now(), ok};
+  let ok = false, why = "";
+  try { ok = Boolean((await askGateway("Reply with the word OK.", "default", gatewayToken(req))).text); }
+  catch (e) { why = String(e.status || "") + " " + String(e.type || e.message || ""); }
+  gatewayCheck = {at: Date.now(), ok, why: why.trim()};
   return ok;
 }
 
@@ -101,7 +102,9 @@ module.exports = async (req, res) => {
   const which = provider(req);
   if (req.method === "GET") {
     const enabled = which === "gateway" ? await gatewayWorks(req) : Boolean(which);
-    return res.status(200).json({enabled, webSearch: enabled && which !== "gateway", provider: enabled ? which : null});
+    // reason helps the site owner see what is missing; it never contains a key or token
+    const reason = enabled ? "" : which === "gateway" ? "AI Gateway: " + (gatewayCheck.why || "unavailable") : "No GEMINI_API_KEY / ANTHROPIC_API_KEY and no Vercel OIDC token";
+    return res.status(200).json({enabled, webSearch: enabled && which !== "gateway", provider: enabled ? which : null, reason, version: 2});
   }
   if (req.method !== "POST") return res.status(405).json({error: "method"});
   if (!which) return res.status(503).json({error: "not_configured"});
@@ -121,7 +124,7 @@ module.exports = async (req, res) => {
     const out = which === "gemini" ? await askGemini(prompt, tier, Boolean(body.webSearch))
       : which === "anthropic" ? await askClaude(prompt, tier, Boolean(body.webSearch))
       : await askGateway(prompt, tier, gatewayToken(req));
-    if (which === "gateway") gatewayCheck = {at: Date.now(), ok: true};
+    if (which === "gateway") gatewayCheck = {at: Date.now(), ok: true, why: ""};
     return res.status(200).json({...out, provider: which});
   } catch (e) {
     return res.status(e.status === 429 ? 429 : 502).json({error: e.type || "upstream"});
