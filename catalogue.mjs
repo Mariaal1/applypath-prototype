@@ -16,8 +16,14 @@ export const tracks = Object.freeze({
 export const countries = ({
   UK:"United Kingdom", US:"United States", CA:"Canada", NL:"Netherlands",
   DE:"Germany", FR:"France", CH:"Switzerland", ES:"Spain", IT:"Italy", IE:"Ireland",
-  SE:"Sweden", DK:"Denmark", AT:"Austria", SG:"Singapore", HK:"Hong Kong", AU:"Australia"
+  SE:"Sweden", DK:"Denmark", AT:"Austria", BE:"Belgium", PT:"Portugal", FI:"Finland", NO:"Norway",
+  PL:"Poland", CZ:"Czechia", HU:"Hungary", TR:"Türkiye", SG:"Singapore", HK:"Hong Kong", AU:"Australia"
 });
+export const regions = {
+  europe: {label:"All of Europe", codes:["UK","NL","DE","FR","CH","ES","IT","IE","SE","DK","AT","BE","PT","FI","NO","PL","CZ","HU","TR"]},
+  eu: {label:"EU only", codes:["NL","DE","FR","ES","IT","IE","SE","DK","AT","BE","PT","FI","PL","CZ","HU"]},
+  english: {label:"English-speaking", codes:["UK","US","CA","IE","AU","SG","HK"]}
+};
 
 export function profileCountries(profile) {
   const saved = profile?.countries;

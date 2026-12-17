@@ -314,3 +314,6 @@ dd{margin:0 0 7px;color:var(--mute)}
 
 .finder-box{margin:0 0 1rem;padding:1rem}
 .finder-box h2{font-size:1.1rem;margin:0 0 .3rem}
+
+.regions{display:flex;flex-wrap:wrap;gap:.3rem;margin:.1rem 0 .5rem}
+.chip-btn{border:1px solid var(--line);background:var(--soft,#eef3ef);border-radius:999px;padding:.2rem .6rem;font:inherit;font-size:.82rem;cursor:pointer}

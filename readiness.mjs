@@ -11,9 +11,18 @@ const feeds = {quant:["quant","engineering"], data:["quant","engineering","scien
 export const prerequisites = {quant:"calculus, linear algebra, probability and programming", data:"statistics, linear algebra and programming",
   computing:"programming and discrete maths (or a conversion MSc)", finance:"maths, statistics and introductory finance or economics",
   econ:"micro- and macroeconomics and econometrics", management:"none in particular", marketing:"none in particular", policy:"none in particular"};
+// Programmes that bridge a degree into a new field (accept the old degree, teach the new skills).
+export function bridges(track, background) {
+  if (!["computing", "data", "quant"].includes(track)) return "";
+  return {science: "bioinformatics, computational biology or data science for life sciences", social: "computational social science or applied statistics",
+    law: "information law, legal tech or AI governance", econ: "business informatics, data science or econometrics", business: "business informatics or information systems",
+    other: "conversion master’s in computer science or information systems", engineering: "", quant: ""}[background] || "";
+}
 export function fieldFit(track, background) {
   if (!background || !feeds[track]) return "unknown";
-  return feeds[track].includes(background) ? "fits" : "switch";
+  if (feeds[track].includes(background)) return "fits";
+  // Computer science and quant finance master's normally require a bachelor's in the field: a switch there is an eligibility risk, not just a gap.
+  return ["computing", "quant"].includes(track) ? "hard" : "switch";
 }
 // How a programme treats GRE/GMAT, from its published wording.
 export function greClass(p) {
@@ -39,7 +48,8 @@ export function readiness(p, profile, hasDate) {
   else if (alternative.test(gre) || greClass(p)==="alternative") gaps.push({t:profile.test==="no"?"Take the programme’s own admission test instead of GRE/GMAT":"Take the programme’s own assessment or a GRE/GMAT", d:21});
 
   else if (greClass(p)==="required" || /submit .*score|official, valid/i.test(gre)) gaps.push({t:profile.test==="no"?"GRE/GMAT required — you said you won’t take it":"GRE/GMAT score needed", d:profile.test==="no"?99:42});
-  else gaps.push({t:"Confirm whether a GRE/GMAT score is needed", d:7});
+  else if (["US","CA"].includes(p.country)) gaps.push({t:"Confirm whether a GRE/GMAT score is needed", d:7});
+  else ok.push("No GRE/GMAT rule published — rarely needed here");
   const ielts = parseFloat(profile.ieltsScore);
   const needIelts = parseFloat((String(p.english||"").match(/IELTS(?: score)?(?: of)? ?(?:≥ ?|minimum (?:score )?(?:of )?)?(\d(?:\.\d)?)/i)||[])[1]);
   if (profile.english === "valid" && ielts && needIelts && ielts < needIelts) gaps.push({t:"IELTS "+ielts.toFixed(1)+" → this programme asks for "+needIelts.toFixed(1), d:28});
@@ -50,7 +60,9 @@ export function readiness(p, profile, hasDate) {
   } else {
     gaps.push({t:"Check which English test or exemption applies and when evidence is due", d:7});
   }
-  if (fieldFit(p.track, profile.background)==="switch") gaps.push({t:"Changing field: show courses in "+prerequisites[p.track], d:21});
+  const fit = fieldFit(p.track, profile.background);
+  if (fit==="switch") gaps.push({t:"Changing field: show courses in "+prerequisites[p.track], d:21});
+  if (fit==="hard") gaps.push({t:"Usually requires a bachelor’s in this field ("+prerequisites[p.track]+"). Check eligibility, or look for a conversion master’s", d:99});
   if (!hasDate) gaps.push({t:"Confirm the application deadline", d:3});
   const n = gaps.filter(g=>g.d>3).length;
   const band = n===0 ? {k:"ready",label:"Ready to apply"} : n===1 ? {k:"close",label:"Close · 1 gap"} : {k:"work",label:"Needs work · "+n+" gaps"};

@@ -58,7 +58,8 @@ const bySchool = {
 export function rankOf(p) {
   if (p.rank) return p.rank;
   const r = bySchool[p.school] || {};
-  return {qs: r.qs ?? null, ft: r.ft ?? null};
+  // The FT ranking covers finance master's only, so it is not shown for other subjects.
+  return {qs: r.qs ?? null, ft: ["finance", "quant", "econ"].includes(p.track) ? (r.ft ?? null) : null};
 }
 
 // Does the programme meet the level the applicant asked for?
@@ -110,6 +111,8 @@ function baseRate(p) {
 export function chance(p, profile, extra = {}) {
   const g = gpaShare(profile);
   if (g === null) return null;
+  if (extra.field === "hard") return {k: "reach", label: "Eligibility risk", lo: 0, hi: 5,
+    lifts: ["a conversion master’s or pre-master’s", "accredited courses in " + (p.track === "computing" ? "programming, algorithms and discrete maths" : "calculus, linear algebra and probability")]};
   let m = g >= 0.9 ? 1.8 : g >= 0.85 ? 1.4 : g >= 0.8 ? 1.1 : g >= 0.75 ? 0.8 : g >= 0.7 ? 0.55 : 0.35;
   const lifts = [];
   if (g < 0.85) lifts.push("a higher GPA in your remaining terms");

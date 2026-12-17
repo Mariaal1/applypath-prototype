@@ -4,7 +4,12 @@ let cache = {};
 try { cache = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { cache = {}; }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch {} };
 
-export const tuitionOf = id => cache[id] || null;
+// Fees published on official pages (checked 17 Dec 2026). Used until Claude checks a programme.
+const known = {
+  "tum-informatics": {found: true, amount: "4,000–6,000", currency: "EUR", period: "per semester (non-EU)", eurPerYear: 8000, source: "https://www.tum.de/en/studies/fees/tuition"},
+  "mannheim-mmm": {found: true, amount: "1,500", currency: "EUR", period: "per semester (non-EU, Baden-Württemberg)", eurPerYear: 3000, source: "https://www.uni-mannheim.de/tuitionfees"}
+};
+export const tuitionOf = id => cache[id] || known[id] || null;
 
 export const budgets = {"10000": "Up to €10,000 a year", "20000": "Up to €20,000 a year", "35000": "Up to €35,000 a year",
   "50000": "Up to €50,000 a year", "70000": "Up to €70,000 a year", "any": "No fixed limit"};
@@ -12,14 +17,14 @@ export const budgets = {"10000": "Up to €10,000 a year", "20000": "Up to €20
 // true = over budget, false = fits, null = unknown
 export function overBudget(id, profile) {
   const limit = profile.budget === "free" ? 0 : Number(profile.budget);
-  if (profile.budget === "free") { const x = cache[id]; return x && Number.isFinite(x.eurPerYear) ? x.eurPerYear > 0 : null; }
-  const t = cache[id];
+  if (profile.budget === "free") { const x = cache[id] || known[id]; return x && Number.isFinite(x.eurPerYear) ? x.eurPerYear > 0 : null; }
+  const t = cache[id] || known[id];
   if (!limit || !t || !Number.isFinite(t.eurPerYear)) return null;
   return t.eurPerYear > limit;
 }
 
 export function tuitionText(id) {
-  const t = cache[id];
+  const t = cache[id] || known[id];
   if (!t) return null;
   if (!t.found) return "Tuition not found on the official site — check the source";
   return t.amount + " " + t.currency + " " + (t.period || "total") + (t.eurPerYear ? " · about €" + Math.round(t.eurPerYear).toLocaleString("en-GB") + " a year" : "") +

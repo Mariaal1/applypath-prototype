@@ -1,8 +1,8 @@
 // Funding options and a free-form "find me an opportunity" search with Claude.
 // Scholarship facts checked on 17 December 2026 on the official pages linked below; rules change every cycle.
-import {countries, tracks} from "./catalogue.mjs?v=global";
+import {countries, tracks, regions} from "./catalogue.mjs?v=global";
 import {addFound} from "./lookup.mjs?v=2";
-import {backgroundLabels, fieldFit} from "./readiness.mjs?v=2";
+import {backgroundLabels, fieldFit, bridges} from "./readiness.mjs?v=2";
 const CACHE = "applypath.finder.v1";
 const readCache = () => { try { return JSON.parse(localStorage.getItem(CACHE) || "{}") || {}; } catch { return {}; } };
 const writeCache = c => { try { localStorage.setItem(CACHE, JSON.stringify(c)); } catch {} };
@@ -53,10 +53,14 @@ export function wantsFunding(profile) {
 
 function defaultQuery(profile) {
   const subject = profile.interest?.trim() || tracks[profile.track] || "a master's";
-  const where = profile.countryAny || !(profile.countries || []).length ? "any country" : profile.countries.map(c => countries[c] || c).join(", ");
+  const picked = profile.countries || [];
+  const covers = k => regions[k].codes.every(c => picked.includes(c));
+  const where = profile.countryAny || !picked.length ? "any country" : covers("europe") ? "anywhere in Europe" : covers("eu") ? "anywhere in the EU" : picked.map(c => countries[c] || c).join(", ");
   const money = profile.budget === "free" ? "tuition-free or fully funded" : profile.funding === "full" ? "with a full scholarship" : profile.budget !== "any" ? "tuition up to €" + Number(profile.budget).toLocaleString("en-GB") + " a year" : "affordable";
   const bg = profile.degreeTitle?.trim() || backgroundLabels[profile.background] || "";
-  const sw = fieldFit(profile.track, profile.background) === "switch" ? " (changing field — include programmes open to other backgrounds)" : "";
+  const fit = fieldFit(profile.track, profile.background);
+  const br = bridges(profile.track, profile.background);
+  const sw = fit === "hard" ? " (changing field — look for conversion master's or programmes that admit graduates from other fields" + (br ? ", including bridge programmes such as " + br : "") + ")" : fit === "switch" ? " (changing field — include programmes open to other backgrounds)" : "";
   const level = profile.rankMax && profile.rankMax !== "any" ? ", universities in the top " + profile.rankMax : "";
   return "Master's in " + subject + ", taught in English, " + money + ", " + where + level + ", start " + (profile.year || "2027") +
     (bg ? ". My degree: " + bg + sw : "") + (profile.gpa ? ", GPA " + profile.gpa + "/" + (profile.gpaScale || 5) : "") +

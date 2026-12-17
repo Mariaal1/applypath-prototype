@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f4f6f1">
   <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
   <title>ApplyPath · Graduate admissions planner</title>
-  <link rel="stylesheet" href="./style.css?v=find9">
+  <link rel="stylesheet" href="./style.css?v=per10">
   <script src="./claude-shim.js"></script>
-  <script type="module" src="./app.mjs?v=find9"></script>
+  <script type="module" src="./app.mjs?v=per10"></script>
 </head>
 <body>
   <header class="mast">
@@ -62,6 +62,7 @@
                 <button type="button" class="multi-toggle" id="country-toggle" aria-haspopup="true" aria-expanded="false" aria-labelledby="countries-label country-toggle"><span id="country-summary">All destinations</span><span aria-hidden="true">▾</span></button>
                 <div class="multi-panel" id="country-panel" hidden>
                   <label class="any-country"><input type="checkbox" name="countryAny" value="1" id="country-any"> <span><strong>Anywhere</strong> — location doesn’t matter, cost and fit do</span></label>
+                  <div class="regions" id="country-regions"></div>
                   <input type="search" id="country-search" placeholder="Search countries" aria-label="Search countries">
                   <div id="profile-countries" class="multi-list" role="group" aria-labelledby="countries-label"></div>
                   <div class="multi-foot"><button type="button" class="text-link" id="country-clear">Clear</button><button type="button" class="secondary" id="country-done">Done</button></div>

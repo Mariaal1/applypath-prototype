@@ -1,8 +1,8 @@
-import {countries,profileCountries,programmes,tracks} from "./catalogue.mjs?v=global";
+import {countries,profileCountries,programmes,tracks,regions} from "./catalogue.mjs?v=global";
 import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile} from "./logic.mjs?v=hw3";
 import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=sop2";
 import {feeScenario,feeMoney} from "./fees.mjs?v=nav4";
-import {readiness,greClass,fieldFit,backgroundLabels,prerequisites} from "./readiness.mjs?v=2";
+import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=2";
 import {getSample,getDictation,mountCoach} from "./coach.mjs?v=4";
 import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=1";
 import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=2";
@@ -83,6 +83,13 @@ function filterCountries(q) {
   q=q.trim().toLowerCase();
   for (const label of $("profile-countries").children) label.hidden = q && !label.textContent.toLowerCase().includes(q);
 }
+for (const [k,r] of Object.entries(regions)) {
+  const b=document.createElement("button"); b.type="button"; b.className="chip-btn"; b.dataset.region=k; b.textContent="+ "+r.label; $("country-regions").append(b);
+}
+$("country-regions").addEventListener("click",e=>{ const b=e.target.closest("[data-region]"); if (!b) return;
+  $("country-any").checked=false;
+  for (const box of $("profile-countries").querySelectorAll("input")) { box.disabled=false; if (regions[b.dataset.region].codes.includes(box.value)) box.checked=true; }
+  profileForm.dispatchEvent(new Event("input")); });
 $("country-toggle").addEventListener("click",()=>toggleCountryPanel($("country-panel").hidden));
 $("country-done").addEventListener("click",()=>{ toggleCountryPanel(false); $("country-toggle").focus(); });
 $("country-clear").addEventListener("click",()=>{ for (const b of $("profile-countries").querySelectorAll("input")) b.checked=false; profileForm.dispatchEvent(new Event("input")); });
@@ -159,9 +166,12 @@ function examSource() {
 function renderSwitchNote() {
   const pr=state.profile, note=$("switch-note");
   const fit=fieldFit(pr.track,pr.background);
-  note.hidden = fit!=="switch";
-  if (fit==="switch") note.textContent="You’re changing field: "+(backgroundLabels[pr.background]||"your degree")+" → "+(tracks[pr.track]||"new subject")+
-    ". ApplyPath keeps programmes that accept other backgrounds and shows the courses to prove: "+prerequisites[pr.track]+".";
+  note.hidden = !["switch","hard"].includes(fit);
+  const from=(backgroundLabels[pr.background]||"your degree")+" → "+(tracks[pr.track]||"new subject");
+  if (fit==="switch") note.textContent="You’re changing field: "+from+". ApplyPath keeps programmes that accept other backgrounds and shows the courses to prove: "+prerequisites[pr.track]+".";
+  if (fit==="hard") note.textContent="You’re changing field: "+from+". Most "+(tracks[pr.track]||"")+" master’s require a bachelor’s in the field ("+prerequisites[pr.track]+
+    "), so standard programmes are marked “Eligibility risk”. Look for conversion master’s"+(bridges(pr.track,pr.background)?" or bridge programmes such as "+bridges(pr.track,pr.background):"")+
+    " — Claude’s search on the Matches page asks for them — or take accredited courses first.";
 }
 function renderProfile(focus = false) {
   renderCountryPicker(); renderSwitchNote();
@@ -295,7 +305,8 @@ function renderFundingPanel() {
 function renderMatch() {
   const all = state.matchResults;
   const overList = all.filter(({p})=>overBudget(p.id,state.profile)===true);
-  const pool = state.showOverBudget ? all : all.filter(({p})=>overBudget(p.id,state.profile)!==true);
+  const risky = ({p})=>fieldFit(p.track,state.profile.background)==="hard" ? 1 : 0;
+  const pool = (state.showOverBudget ? all : all.filter(({p})=>overBudget(p.id,state.profile)!==true)).slice().sort((x,y)=>risky(x)-risky(y));
   const total = pool.length;
   const visible = state.showAllMatches ? pool : pool.slice(0,initialMatchCount);
   const pr = state.profile;
@@ -304,7 +315,7 @@ function renderMatch() {
     (!pr.grades && !pr.gpa && pr.rankMax==="any" && pr.budget==="any" ? '<p class="hint">Add your grades, the level you’re aiming for and a budget to sharpen the list. <button type="button" class="text-link" data-edit-level>Set level and budget</button></p>' :
       '<p class="hint">Level: '+safe(pr.rankMax==="any"?"any":"top "+pr.rankMax+" in "+(pr.rankSource==="ft"?rankingSources.ft.short:pr.rankSource==="either"?"QS 2027 or FT MiF 2026":rankingSources.qs.short))+
       (pr.budget==="free"?' · free or fully funded only':pr.budget!=="any"?' · budget up to €'+Number(pr.budget).toLocaleString("en-GB")+' a year':'')+' <button type="button" class="text-link" data-edit-level>Change</button></p>')+
-    (pr.budget==="free" ? '<p class="hint"><strong>Free only:</strong> most programmes below charge tuition unless you win a scholarship. Use “Find opportunities” above for tuition-free and fully funded programmes, and check fees here to hide paid ones.</p>' : '')+
+    (pr.budget==="free" ? '<p class="hint"><strong>Free only:</strong> most programmes below charge tuition unless you win a scholarship. Use “Search with Claude” above for tuition-free and fully funded programmes, and check fees here to hide paid ones.</p>' : '')+
     (pr.budget!=="any" && unchecked && coachSample ? '<p class="hint">'+unchecked+' programme'+(unchecked>1?'s':'')+' without a checked fee. <button type="button" class="secondary" id="check-all-tuition">Check tuition for these with Claude</button></p>':'')+
     (overList.length?'<p class="hint">'+overList.length+' over your budget '+(state.showOverBudget?'shown':'hidden')+'. <button type="button" class="text-link" id="toggle-over">'+(state.showOverBudget?'Hide them':'Show them')+'</button></p>':'')+
     (state.matchState && total<6?'<p class="hint">Only '+total+' in the catalogue for these choices. Widen the level or countries, or <button type="button" class="text-link" id="go-lookup">search 10,000+ universities</button>.</p>':'');
