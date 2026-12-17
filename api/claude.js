@@ -1,20 +1,48 @@
 // Vercel serverless function: lets the hosted ApplyPath page call an LLM.
-// Provider: Gemini if GEMINI_API_KEY is set (free tier available in Google AI Studio), otherwise Claude if ANTHROPIC_API_KEY is set.
+// Provider: Gemini if GEMINI_API_KEY is set (free tier available in Google AI Studio), otherwise Claude if ANTHROPIC_API_KEY is set,
+// otherwise Vercel AI Gateway with the project's own OIDC token (no key to manage; needs AI Gateway credit on the Vercel team).
 // Set LLM_PROVIDER=gemini or LLM_PROVIDER=anthropic to choose explicitly when both keys exist.
-// Optional model overrides: GEMINI_MODEL, GEMINI_SEARCH_MODEL, CLAUDE_MODEL_COMPLEX, CLAUDE_MODEL_DEFAULT.
+// Optional model overrides: GEMINI_MODEL, GEMINI_SEARCH_MODEL, CLAUDE_MODEL_COMPLEX, CLAUDE_MODEL_DEFAULT, AI_GATEWAY_MODEL, AI_GATEWAY_MODEL_COMPLEX.
 const CLAUDE = {complex: process.env.CLAUDE_MODEL_COMPLEX || "claude-sonnet-5-5", default: process.env.CLAUDE_MODEL_DEFAULT || "claude-haiku-5-5"};
-// gemini-3.5-flash is on the free tier; free Google Search grounding is offered on gemini-2.5-flash (500 requests a day).
 const GEMINI = {text: process.env.GEMINI_MODEL || "gemini-3.8-flash", search: process.env.GEMINI_SEARCH_MODEL || process.env.GEMINI_MODEL || "gemini-3.8-flash",
   fallback: process.env.GEMINI_FALLBACK_MODEL || "gemini-2.5-flash"};
+const GATEWAY = {default: process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash", complex: process.env.AI_GATEWAY_MODEL_COMPLEX || process.env.AI_GATEWAY_MODEL || "google/gemini-2.5-flash"};
 const hits = new Map(); // best-effort per-IP limit (per warm instance)
 
-function provider() {
+// Vercel passes the project's OIDC token to every function call in this header; it rotates, so read it per request.
+const gatewayToken = req => process.env.AI_GATEWAY_API_KEY || String(req?.headers?.["x-vercel-oidc-token"] || "") || process.env.VERCEL_OIDC_TOKEN || "";
+
+function provider(req) {
   const pick = String(process.env.LLM_PROVIDER || "").toLowerCase();
   if (pick === "gemini" && process.env.GEMINI_API_KEY) return "gemini";
   if (pick === "anthropic" && process.env.ANTHROPIC_API_KEY) return "anthropic";
   if (process.env.GEMINI_API_KEY) return "gemini";
   if (process.env.ANTHROPIC_API_KEY) return "anthropic";
+  if (gatewayToken(req)) return "gateway";
   return null;
+}
+
+async function askGateway(prompt, tier, token) {
+  const r = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
+    method: "POST",
+    headers: {"content-type": "application/json", authorization: "Bearer " + token},
+    body: JSON.stringify({model: GATEWAY[tier], max_tokens: tier === "complex" ? 8000 : 3000, messages: [{role: "user", content: prompt}]})
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error("upstream"), {status: r.status, type: data?.error?.type || data?.error?.code || "gateway"});
+  const text = String(data.choices?.[0]?.message?.content || "").trim();
+  if (!text) throw Object.assign(new Error("empty"), {status: 502, type: data.choices?.[0]?.finish_reason || "empty"});
+  return {text, sources: []};
+}
+
+// The gateway only works once the Vercel team has AI Gateway credit, so check it with a tiny call and remember the answer for 10 minutes.
+let gatewayCheck = {at: 0, ok: false};
+async function gatewayWorks(req) {
+  if (Date.now() - gatewayCheck.at < 600000) return gatewayCheck.ok;
+  let ok = false;
+  try { ok = Boolean((await askGateway("Reply with the word OK.", "default", gatewayToken(req))).text); } catch { ok = false; }
+  gatewayCheck = {at: Date.now(), ok};
+  return ok;
 }
 
 async function askClaude(prompt, tier, webSearch) {
@@ -70,8 +98,11 @@ async function askGemini(prompt, tier, webSearch) {
 }
 
 module.exports = async (req, res) => {
-  const which = provider();
-  if (req.method === "GET") return res.status(200).json({enabled: Boolean(which), webSearch: Boolean(which), provider: which});
+  const which = provider(req);
+  if (req.method === "GET") {
+    const enabled = which === "gateway" ? await gatewayWorks(req) : Boolean(which);
+    return res.status(200).json({enabled, webSearch: enabled && which !== "gateway", provider: enabled ? which : null});
+  }
   if (req.method !== "POST") return res.status(405).json({error: "method"});
   if (!which) return res.status(503).json({error: "not_configured"});
 
@@ -87,7 +118,10 @@ module.exports = async (req, res) => {
   const tier = body.tier === "complex" ? "complex" : "default";
 
   try {
-    const out = which === "gemini" ? await askGemini(prompt, tier, Boolean(body.webSearch)) : await askClaude(prompt, tier, Boolean(body.webSearch));
+    const out = which === "gemini" ? await askGemini(prompt, tier, Boolean(body.webSearch))
+      : which === "anthropic" ? await askClaude(prompt, tier, Boolean(body.webSearch))
+      : await askGateway(prompt, tier, gatewayToken(req));
+    if (which === "gateway") gatewayCheck = {at: Date.now(), ok: true};
     return res.status(200).json({...out, provider: which});
   } catch (e) {
     return res.status(e.status === 429 ? 429 : 502).json({error: e.type || "upstream"});
