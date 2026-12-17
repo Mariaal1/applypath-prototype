@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f4f6f1">
+  <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
+  <title>ApplyPath · Graduate admissions planner</title>
+  <link rel="stylesheet" href="./style.css?v=hw3">
+  <script type="module" src="./app.mjs?v=hw3"></script>
+</head>
+<body>
+  <header class="mast">
+    <div class="shell top">
+      <span class="brand"><svg width="33" height="33" viewBox="0 0 33 33" aria-hidden="true"><rect width="33" height="33" rx="9" fill="#125d4a"/><path d="M9 23v-7h8v-6h7m-3-3 3 3-3 3" fill="none" stroke="#f5fff8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>ApplyPath</span>
+      <span class="product-label">Graduate admissions planner</span>
+    </div>
+  </header>
+  <div class="shell workspace">
+    <nav aria-label="Application stages">
+      <ol class="stages">
+        <li><button type="button" data-stage="profile" aria-current="step"><span aria-hidden="true">01</span>Profile</button></li>
+        <li><button type="button" data-stage="match"><span aria-hidden="true">02</span>Your matches</button></li>
+        <li><button type="button" data-stage="catalogue"><span aria-hidden="true">03</span>Programmes &amp; gaps <small id="count-nav"></small></button></li>
+        <li><button type="button" data-stage="plan"><span aria-hidden="true">04</span>Strategy &amp; calendar</button></li>
+        <li><button type="button" data-stage="drafts"><span aria-hidden="true">05</span>Drafts</button></li>
+      </ol>
+    </nav>
+    <main>
+      <noscript>Enable JavaScript to use the planner.</noscript>
+      <section id="profile" class="view" aria-labelledby="profile-title">
+        <div class="intro">
+          <h1 id="profile-title" tabindex="-1">Your application profile</h1>
+          <p id="profile-intro">Set your preferences once. ApplyPath uses them to find programmes and show what you still need to apply.</p>
+        </div>
+        <section id="profile-summary" class="surface" aria-label="Saved profile" hidden>
+          <div id="profile-summary-content"></div>
+          <div class="actions">
+            <button class="primary" type="button" data-stage="match">See my matches</button>
+            <button class="text-link" type="button" data-stage="catalogue">Browse all programmes</button>
+          </div>
+          <p class="hint">Saved in this browser.</p>
+        </section>
+        <form id="profile-form" class="surface">
+          <ol class="profile-progress" id="profile-progress" aria-label="Profile setup">
+            <li>Study plans</li>
+            <li>Academic background &amp; tests</li>
+            <li>Review</li>
+          </ol>
+          <div class="profile-step" data-profile-step="0">
+            <h2 tabindex="-1">What would you like to study?</h2>
+            <div class="row">
+              <label>Subject focus<select name="track"><option value="explore">I’m still exploring</option></select></label>
+              <label>Entry year<select name="year"><option value="2027">2027</option><option value="2028">2028</option></select></label>
+            </div>
+            <label>Describe what you want to study <small>optional, English or Russian</small>
+              <input type="text" name="interest" maxlength="220" placeholder="For example, product management for technology teams">
+            </label>
+            <fieldset class="profile-country-field">
+              <legend>Where would you like to study?</legend>
+              <p class="hint">Choose as many countries as you like. Leave them blank to explore every destination.</p>
+              <div id="profile-countries" class="profile-country-list"></div>
+            </fieldset>
+          </div>
+          <div class="profile-step" data-profile-step="1" hidden>
+            <h2 tabindex="-1">What do you already have?</h2>
+            <div class="row">
+              <label>Academic background<select name="background"><option value="">Not specified</option><option value="quant">Mathematics, statistics or computer science</option><option value="econ">Economics or finance</option><option value="engineering">Engineering or physics</option><option value="other">Other discipline</option></select></label>
+              <label>GRE / GMAT<select name="test"><option value="none">No valid score yet</option><option value="valid">I have a valid score</option><option value="unsure">I need to check validity</option></select></label>
+              <label>IELTS or equivalent<select name="english"><option value="none">No result yet / unsure</option><option value="valid">I have a current result</option><option value="waiver">I plan to check a waiver</option></select></label>
+            </div>
+          </div>
+          <div class="profile-step" data-profile-step="2" hidden>
+            <h2 tabindex="-1" id="profile-goal-title">Review your profile</h2>
+            <label>Career goal <small>optional</small>
+              <textarea name="goal" rows="3" maxlength="300" placeholder="For example, build products that make healthcare easier to access"></textarea>
+            </label>
+            <div id="profile-review" class="profile-review"></div>
+          </div>
+          <div class="actions profile-actions">
+            <button class="secondary" id="profile-back" type="button" hidden>Back</button>
+            <button class="primary" id="profile-next" type="submit">Continue</button>
+            <button class="text-link" id="profile-cancel" type="button" hidden>Cancel</button>
+            <button class="text-link" id="example" type="button">Use a sample profile</button>
+          </div>
+          <p class="hint" id="profile-storage-note">Your progress is saved in this browser as you go.</p>
+        </form>
+      </section>
+      <section id="match" class="view" aria-labelledby="match-title" hidden>
+        <div class="intro">
+          <div class="eyebrow">02 / Your matches</div>
+          <h1 id="match-title" tabindex="-1">Programmes that fit what you want</h1>
+          <p>Matched to what you described on the first step, with what you still need for each. Matching uses the programmes already in the catalogue.</p>
+          <button class="text-link" type="button" id="edit-request" aria-controls="match-form" aria-expanded="false">Change what you’re looking for</button>
+        </div>
+        <form id="match-form" class="surface" hidden>
+          <label>Your request<textarea name="query" rows="3" minlength="2" maxlength="350" required placeholder="Product management in the US for 2027, with hands-on projects"></textarea></label>
+          <div class="actions">
+            <button class="primary" type="submit">Find matches with AI</button>
+            <button class="secondary" type="button" id="sample-match">Use a sample request</button>
+            <button class="text-link" type="button" data-stage="catalogue">Browse all programmes</button>
+          </div>
+          <p class="hint">Matching runs on this device. The first request downloads a compact model.</p>
+        </form>
+        <div id="match-info" class="result-bar" hidden>
+          <div><strong id="match-count" aria-live="polite"></strong><p id="match-status" class="hint" role="status"></p></div>
+          <button type="button" id="expand-matches" class="secondary" aria-controls="match-cards" aria-expanded="false" hidden></button>
+        </div>
+        <div id="match-cards" class="cards"></div>
+        <div id="match-dock" class="dock" hidden><span id="match-selection"></span><button type="button" data-stage="plan" id="match-to-plan" class="primary">Build my plan</button></div>
+      </section>
+      <section id="catalogue" class="view" aria-labelledby="catalogue-title" hidden>
+        <div class="intro">
+          <div class="eyebrow">03 / Programme catalogue</div>
+          <h1 id="catalogue-title" tabindex="-1">Where you fit and what you still need</h1>
+          <p>Each programme shows how ready you are today and what you still need, based on your answers and its published rules. Shortlist the ones you want to plan for.</p>
+        </div>
+        <div class="filters" aria-label="Catalogue filters">
+          <label>Search<input id="search" type="search" placeholder="University, programme or city"></label>
+          <label>Country<select id="country"><option value="all">All countries</option></select></label>
+          <label>Subject<select id="track"><option value="all">All subjects</option></select></label>
+          <label class="check"><input type="checkbox" id="selected-only"> Shortlist only</label>
+        </div>
+        <div class="result-bar">
+          <div><strong id="result-count" aria-live="polite"></strong><p class="hint" id="rank-status">Ordered using your questionnaire answers.</p></div>
+          <button class="secondary" type="button" id="ai-rank">Refine with local AI</button>
+        </div>
+        <div id="cards" class="cards"></div>
+        <div class="dock"><span id="selection-count" aria-live="polite"></span><button type="button" data-stage="plan" id="to-plan" class="primary">Build my plan</button></div>
+      </section>
+      <section id="plan" class="view" aria-labelledby="plan-title" hidden>
+        <div class="intro">
+          <div class="eyebrow">04 / Application strategy</div>
+          <h1 id="plan-title" tabindex="-1">Decide where to apply and what to do next</h1>
+          <p>For each programme: can you close the gaps before the deadline? Then plan tests, documents and milestones, and compare application fees.</p>
+        </div>
+        <div id="plan-body"></div>
+      </section>
+      <section id="drafts" class="view" aria-labelledby="drafts-title" hidden>
+        <div class="intro">
+          <div class="eyebrow">05 / Application materials</div>
+          <h1 id="drafts-title" tabindex="-1">Prepare your statement of purpose</h1>
+          <p>Talk through a project, what you want to study and why this programme fits. Review your answers before building a draft.</p>
+        </div>
+        <div id="draft-body"></div>
+      </section>
+    </main>
+  </div>
+  <footer class="shell foot">Catalogue snapshot · 13 December 2026 <span>Requirements can change by intake.</span></footer>
+</body>
+</html>

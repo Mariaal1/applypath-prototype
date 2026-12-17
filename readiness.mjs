@@ -1,0 +1,31 @@
+// Readiness = the applicant's own answers compared with each programme's published rules.
+// It is NOT an admission probability: there is no admissions-outcome data behind it.
+const optional = /optional|no longer required|(?<!normally )not required/i;
+const alternative = /assessment|or submit/i;
+export const englishEvidenceAfterApplication = new Set(["ox-mafe","ox-mfe","imp-fin"]);
+
+export function readiness(p, profile, hasDate) {
+  const gaps = [], ok = [];
+  const gre = p.gre || "";
+  if (profile.test === "valid") ok.push("GRE/GMAT score in hand");
+  else if (optional.test(gre)) ok.push("GRE/GMAT optional on the programme page");
+  else if (/normally not required|not normally required|exception|waiver|exempt/i.test(gre) && !/no (test |GRE\/GMAT )?waiver/i.test(gre)) {
+    gaps.push({t:"Check whether your profile needs a GRE/GMAT score", d:7});
+  }
+  else if (alternative.test(gre)) gaps.push({t:"Take the programme’s own assessment or a GRE/GMAT", d:21});
+  else if (profile.test === "unsure") gaps.push({t:"Check your GRE/GMAT score is valid for this intake", d:7});
+  else if (/required|must|submit .*score|official, valid/i.test(gre)) gaps.push({t:"GRE/GMAT score needed", d:42});
+  else gaps.push({t:"Confirm whether a GRE/GMAT score is needed", d:7});
+  if (profile.english === "valid") ok.push("English result in hand");
+  else if (profile.english === "waiver") gaps.push({t:"Confirm the English waiver applies to you", d:7});
+  else if (englishEvidenceAfterApplication.has(p.id)) {
+    gaps.push({t:"Confirm the separate deadline for English evidence", d:0});
+  } else {
+    gaps.push({t:"Check which English test or exemption applies and when evidence is due", d:7});
+  }
+  if (["quant","data"].includes(p.track) && ["other"].includes(profile.background)) gaps.push({t:"Show quantitative coursework (maths, statistics, programming)", d:14});
+  if (!hasDate) gaps.push({t:"Confirm the application deadline", d:3});
+  const n = gaps.filter(g=>g.d>3).length;
+  const band = n===0 ? {k:"ready",label:"Ready to apply"} : n===1 ? {k:"close",label:"Close · 1 gap"} : {k:"work",label:"Needs work · "+n+" gaps"};
+  return {band, gaps, ok, weeks: Math.ceil(Math.max(0,...gaps.map(g=>g.d))/7)};
+}

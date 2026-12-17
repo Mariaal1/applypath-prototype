@@ -1,0 +1,973 @@
+import {countries,profileCountries,programmes,tracks} from "./catalogue.mjs?v=global";
+import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile} from "./logic.mjs?v=hw3";
+import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=sop2";
+import {feeScenario,feeMoney} from "./fees.mjs?v=global";
+import {readiness} from "./readiness.mjs?v=2";
+import {curriculum,sampleLetter,interviewQuestions,notesOnlyEssays,prepareInterviewDraft,composeInterviewDraft,sopFollowUpPrompt,readSopFollowUp,sopDraftPrompts,composeAssistedSop} from "./letter.mjs?v=interview2";
+
+const $ = id => document.getElementById(id);
+const sections = ["profile","match","catalogue","plan","drafts"];
+const initialMatchCount = 8;
+const interviewSessions = new Map();
+let draftRevision = 0;
+const storageKey = "applypath.full.v1";
+const read = () => { try { return JSON.parse(localStorage.getItem(storageKey)) ?? {}; } catch { return {}; } };
+const saved = read();
+const savedProfile = saved.profile ?? {};
+const hasLegacyProfile = Object.entries(defaultProfile).some(([key,value])=>
+  key!=="countries" && Object.hasOwn(savedProfile,key) && savedProfile[key]!==value) || !!saved.shortlist?.length;
+const savedCountries = profileCountries(hasLegacyProfile || Array.isArray(savedProfile.countries)?savedProfile:null);
+const state = {
+  profile:{...defaultProfile,background:"",...savedProfile,countries:savedCountries},
+  profileComplete:saved.profileComplete ?? hasLegacyProfile,
+  profileStep:Number.isInteger(saved.profileStep) && saved.profileStep>=0 && saved.profileStep<3?saved.profileStep:0,
+  shortlist:Array.isArray(saved.shortlist) ? [...new Set(saved.shortlist.filter(id=>index.has(id)))] : [],
+  deadlines:saved.deadlines ?? {},
+  completed:Array.isArray(saved.completed)?saved.completed:[],
+  active:"profile", aiOrder:[], matchResults:[], matchTags:[], matchState:"", showAllMatches:false, matchVersion:0,
+  planProgramme:saved.planProgramme==="all" || index.has(saved.planProgramme) ? saved.planProgramme : null,
+  milestones:saved.milestones ?? {}, feeLimits:saved.feeLimits ?? {}, feeEstimates:saved.feeEstimates ?? {},
+  feeDeferred:Array.isArray(saved.feeDeferred)?saved.feeDeferred:[],
+  draftText:"", draftMode:"", lastDraftType:"sop", lastDraftProgramme:""
+};
+const profileForm = $("profile-form");
+const matchForm = $("match-form");
+const profileSteps = [...profileForm.querySelectorAll("[data-profile-step]")];
+let editingProfileStep = null;
+for (const select of [profileForm.elements.track,$("track")]) {
+  for (const [id,label] of Object.entries(tracks)) {
+    const option = document.createElement("option");
+    option.value = id;
+    option.textContent = label;
+    select.append(option);
+  }
+}
+for (const [id,label] of Object.entries(countries)) {
+  const option = document.createElement("option");
+  option.value = id;
+  option.textContent = label;
+  $("country").append(option);
+  const choice = document.createElement("label");
+  const checkbox = document.createElement("input");
+  checkbox.type="checkbox";
+  checkbox.name="countries";
+  checkbox.value=id;
+  choice.append(checkbox,label);
+  $("profile-countries").append(choice);
+}
+if (!Object.hasOwn(tracks,state.profile.track)) state.profile.track=defaultProfile.track;
+let busy = false;
+
+function persist() {
+  try {
+    localStorage.setItem(storageKey,JSON.stringify({
+      profile:state.profile,shortlist:state.shortlist,deadlines:state.deadlines,completed:state.completed,stage:state.active,
+      profileComplete:state.profileComplete,profileStep:state.profileStep,
+      planProgramme:state.planProgramme,milestones:state.milestones,feeLimits:state.feeLimits,
+      feeEstimates:state.feeEstimates,feeDeferred:state.feeDeferred
+    }));
+  } catch {}
+}
+
+function syncProfile() {
+  for (const input of profileForm.elements) {
+    if (input.name==="countries") input.checked=state.profile.countries.includes(input.value);
+    else if (input.name && Object.hasOwn(state.profile,input.name)) input.value=state.profile[input.name];
+  }
+}
+
+function profileValues() {
+  const form = new FormData(profileForm);
+  const picked = form.getAll("countries");
+  return {...state.profile,...Object.fromEntries(form),countries:picked,
+    country:picked.length===1 && ["UK","US"].includes(picked[0])?picked[0]:"both"};
+}
+
+function profileGroups(profile, editingControls = false) {
+  const subjects = profile.interest.trim() || tracks[profile.track] || "Exploring subjects";
+  const destinations = profile.countries.map(id=>countries[id]).join(", ") || "All destinations";
+  const option = name=>[...profileForm.elements[name].options].find(item=>item.value===profile[name])?.textContent ?? "";
+  const sections = [
+    {title:"Study plans", edit:"Edit study plans", fields:[["Study interest",subjects],["Destinations",destinations],["Entry year",profile.year]]},
+    {title:"Academic background and tests", edit:"Edit background and tests", fields:[
+      ["Academic background",option("background")],["GRE / GMAT",option("test")],["IELTS or equivalent",option("english")]
+    ]}
+  ];
+  if (editingControls) sections.push({title:"Career goal",edit:"Edit career goal",fields:profile.goal.trim()?[["Career goal",profile.goal]]:[]});
+  return sections.map(({title,edit,fields},step)=>
+    '<section class="profile-group"><div class="profile-group-heading"><h2>'+safe(title)+'</h2>'+
+    (editingControls?'<button class="text-link" type="button" data-edit-profile="'+step+'">'+safe(edit)+'</button>':'')+
+    '</div>'+(fields.length?'<dl>'+fields.map(([name,value])=>'<div><dt>'+safe(name)+'</dt><dd>'+safe(value)+'</dd></div>').join("")+'</dl>':
+      '<p class="hint">A goal helps tailor your applications and drafts.</p>')+'</section>').join("");
+}
+
+function renderProfile(focus = false) {
+  const showSummary = state.profileComplete && editingProfileStep===null;
+  $("profile-summary").hidden=!showSummary;
+  profileForm.hidden=showSummary;
+  $("profile-intro").textContent=showSummary?"Use your saved details to find programmes and plan your applications.":
+    "Set your preferences once. ApplyPath uses them to find programmes and show what you still need to apply.";
+  if (showSummary) {
+    $("profile-summary-content").innerHTML=profileGroups(state.profile,true);
+    if (focus) $("profile-title").focus();
+    return;
+  }
+  const editing = editingProfileStep!==null;
+  const step = editingProfileStep ?? state.profileStep;
+  profileSteps.forEach((section,index)=>{section.hidden=index!==step;});
+  $("profile-progress").hidden=editing;
+  for (const [index,item] of [...$("profile-progress").children].entries()) {
+    if (index===step) item.setAttribute("aria-current","step");
+    else item.removeAttribute("aria-current");
+    item.classList.toggle("completed",index<step);
+  }
+  $("profile-review").hidden=editing;
+  if (step===2 && !editing) $("profile-review").innerHTML=profileGroups(state.profile);
+  $("profile-goal-title").textContent=editing?"What would you like to do after graduation?":"Review your profile";
+  $("profile-back").hidden=editing || step===0;
+  $("profile-cancel").hidden=!editing;
+  $("example").hidden=editing || step!==0;
+  $("profile-next").textContent=editing?"Save changes":step===2?"Save profile and find programmes":"Continue";
+  $("profile-storage-note").textContent=editing?"Your changes are saved in this browser when you select Save changes.":
+    "Your progress is saved in this browser as you go.";
+  if (focus) profileSteps[step].querySelector("h2").focus();
+}
+
+function profileRequest(profile) {
+  return [profile.interest.trim() || tracks[profile.track] || "Graduate programmes","Entry in "+profile.year].join(". ");
+}
+
+function saveProfile(nextProfile) {
+  const changed=JSON.stringify(nextProfile)!==JSON.stringify(state.profile);
+  state.profile=nextProfile;
+  if (!changed) return;
+  state.aiOrder=[];
+  $("rank-status").textContent="Ordered using your questionnaire answers.";
+  matchForm.elements.query.value=profileRequest(nextProfile);
+  state.matchVersion++;
+  state.matchState="";state.matchResults=[];state.matchTags=[];state.showAllMatches=false;
+  $("match-status").textContent="";
+}
+
+function toggleMatchRequest(open) {
+  matchForm.hidden=!open;
+  $("edit-request").setAttribute("aria-expanded",String(open));
+  $("edit-request").textContent=open?"Hide request":"Change what you’re looking for";
+}
+
+function show(stage, focus = true) {
+  if (!sections.includes(stage)) return;
+  state.active = stage;
+  if (focus && location.hash !== "#"+stage) history.replaceState(null,"","#"+stage);
+  for (const id of sections) {
+    $(id).hidden = id!==stage;
+    const tab = document.querySelector(".stages [data-stage='"+id+"']");
+    if (id===stage) tab.setAttribute("aria-current","step"); else tab.removeAttribute("aria-current");
+  }
+  if (stage==="profile") {
+    editingProfileStep=null;
+    syncProfile();
+    renderProfile();
+  }
+  if (stage==="catalogue") renderCatalogue();
+  if (stage==="match") {
+    renderMatch();
+    if (!state.matchState) {
+      if (state.profileComplete && !matchForm.elements.query.value.trim()) matchForm.elements.query.value=profileRequest(state.profile);
+      if (state.profileComplete && !busy) {
+        toggleMatchRequest(false);
+        matchForm.requestSubmit();
+      } else {
+        toggleMatchRequest(true);
+      }
+    }
+  }
+  if (stage==="plan") renderPlan();
+  if (stage==="drafts") renderDrafts();
+  if (focus) {
+    $(stage+"-title").focus({preventScroll:true});
+    window.scrollTo(0,0);
+  }
+  persist();
+}
+
+function filters() {
+  return {query:$("search").value, country:$("country").value,track:$("track").value,shortlist:$("selected-only").checked};
+}
+
+function order() {
+  const ranked = rank(state.profile);
+  if (!state.aiOrder.length) return ranked;
+  const priority = new Map(state.aiOrder.map((id,i)=>[id,i]));
+  return ranked.sort((a,b)=>(priority.get(a.p.id)??100)-(priority.get(b.p.id)??100));
+}
+
+function overview(p, reason) {
+  const selected = state.shortlist.includes(p.id);
+  const academic = safe(p.academics ?? "Confirm academic and country-equivalency requirements.");
+  const gre = safe(p.gre ?? "Score policy has not been verified for this intake.");
+  const english = safe(p.english ?? "Check individual English requirements and waiver rules.");
+  const documents = safe(p.documents ?? "A full document checklist has not been verified.");
+  const next = deadlineFor(p,state.profile,state.deadlines[p.id],todayLocal());
+  return '<article class="card" data-selected="'+selected+'"><div class="meta">'+safe(countries[p.country]+" · "+p.city+" · "+p.cycle)+'</div><h2>'+safe(p.degree)+'</h2><p class="school">'+safe(p.school)+'</p><p class="match">'+safe(reason)+'</p>'+readyBox(p,!!next)+'<dl>'+
+    '<dt>Academic entry</dt><dd>'+academic+'</dd><dt>GRE / GMAT</dt><dd>'+gre+'</dd><dt>English</dt><dd>'+english+'</dd><dt>Documents</dt><dd>'+documents+'</dd><dt>Application date</dt><dd>'+
+    (next?safe(dateLabel(next.date)+(next.official?" · published round":" · your target")):"Confirm a round for your intake")+
+    '</dd></dl><div class="card-foot"><a href="'+p.source+'" target="_blank" rel="noopener noreferrer">Official admissions source</a><div class="actions"><button type="button" class="'+(selected?"secondary":"primary")+'" data-toggle="'+p.id+'" aria-pressed="'+selected+'">'+(selected?"Remove from shortlist":"Add to shortlist")+'</button></div></div></article>';
+}
+
+function readyBox(p, hasDate) {
+  const r = readiness(p,state.profile,hasDate);
+  return '<div class="ready ready-'+r.band.k+'"><div class="ready-head"><strong>'+safe(r.band.label)+'</strong><span>your answers vs published rules</span></div>'+
+    (r.gaps.length?'<p class="ready-sub">What you still need</p><ul>'+r.gaps.map(g=>'<li>'+safe(g.t)+'</li>').join("")+'</ul>':'')+
+    (r.ok.length?'<p class="ready-ok">✓ '+r.ok.map(safe).join(" · ")+'</p>':'')+'</div>';
+}
+
+function renderCatalogue() {
+  const result = filterRank(order(),filters(),state.shortlist);
+  $("result-count").textContent = result.length+" of "+programmes.length+" programmes";
+  $("count-nav").textContent = programmes.length;
+  $("selection-count").textContent = state.shortlist.length+" shortlisted";
+  $("to-plan").disabled = state.shortlist.length===0;
+  $("cards").innerHTML = result.length ? result.map(({p,reason})=>overview(p,reason)).join("") :
+    '<div class="empty"><h2>No programmes match these filters</h2><p>Try a different term or show all programmes.</p><button type="button" class="secondary" data-clear-filters>Clear filters</button></div>';
+}
+
+function renderMatch() {
+  const total = state.matchResults.length;
+  const visible = state.showAllMatches ? state.matchResults : state.matchResults.slice(0,initialMatchCount);
+  $("match-info").hidden = state.matchState === "";
+  $("match-count").textContent = total ? visible.length+" of "+total+" matches"+(state.matchTags.length?" · "+state.matchTags.join(" · "):"") :
+    state.matchState ? "0 matches" : "";
+  const toggle = $("expand-matches");
+  toggle.hidden = total<=initialMatchCount;
+  toggle.textContent = state.showAllMatches ? "Show top "+initialMatchCount : "Show all "+total+" matches";
+  toggle.setAttribute("aria-expanded",String(state.showAllMatches));
+  const cards = $("match-cards");
+  cards.innerHTML=visible.length?visible.map(({p,reason})=>overview(p,reason)).join(""):
+    state.matchState==="destination-gap"?'<div class="empty"><h2>This destination isn’t in the catalogue yet</h2><p>Choose another destination or browse the catalogue for available countries.</p></div>':
+    state.matchState==="coverage-gap"?'<div class="empty"><h2>No programmes found for this subject</h2><p>Try another subject or browse the catalogue to see what it covers.</p></div>':
+    state.matchState?'<div class="empty"><h2>No programmes match these constraints</h2><p>Try removing a country, test or intake restriction.</p></div>':"";
+  $("match-dock").hidden = !visible.length;
+  $("match-selection").textContent = state.shortlist.length+" shortlisted";
+  $("match-to-plan").disabled = state.shortlist.length===0;
+}
+
+async function doMatch(event) {
+  event.preventDefault();
+  const query = new FormData(event.target).get("query")?.trim();
+  if (!query || query.length<2) return;
+  const status = $("match-status");
+  if (busy) { status.textContent="Another AI request is still running.";return; }
+  const matchVersion = ++state.matchVersion;
+  const {request,providers,subjectAvailable}=queryCandidates(query,state.profile);
+  state.matchState=request.unavailableDestination?"destination-gap":subjectAvailable?"has-results":"coverage-gap";
+  state.matchResults=providers;state.showAllMatches=false;
+  state.matchTags=request.tags;renderMatch();
+  status.textContent="";
+  if (!providers.length) return;
+  status.textContent="Initial matches from catalogue rules. Starting the local model…";
+  await withModel(event.submitter||matchForm.querySelector('button[type=submit]'),status,async update=>{
+    const documents=providers.map(({p})=>({id:p.id,summary:[p.school,p.degree,p.city,countries[p.country],tracks[p.track],p.academics,p.gre].filter(Boolean).join(". ")}));
+    const context = [request.expanded,state.profile.goal?.trim()].filter(Boolean).join(". ");
+    const response=await matchLocally(context,documents,update);
+    if (state.matchVersion!==matchVersion) return;
+    const scores=new Map(response.text);
+    state.matchResults=providers.map(item=>({...item,score:item.score*.12+(scores.get(item.p.id)??-.5)}))
+      .sort((a,b)=>b.score-a.score);
+    if (state.active==="match") renderMatch();
+    update("AI matches ranked with "+response.engine+". A match indicates relevance to your request.");
+  });
+}
+
+function timing(p, current, now) {
+  const r = readiness(p,state.profile,!!current);
+  const box = readyBox(p,!!current);
+  if (!current) return box+'<p class="fit fit-warn">No date yet — pick a published round or set your own target to check the timing.</p>';
+  const days = Math.round((new Date(current.date+"T12:00:00Z")-new Date(now+"T12:00:00Z"))/864e5);
+  const need = r.weeks*7;
+  const verdict = need===0 ? ["ok","Nothing blocks this date · "+days+" days left"] :
+    days>=need+7 ? ["ok","Fits: about "+r.weeks+" week"+(r.weeks===1?"":"s")+" of work, "+days+" days left"] :
+    days>=need ? ["warn","Tight: about "+r.weeks+" week"+(r.weeks===1?"":"s")+" of work, only "+days+" days left"] :
+    ["bad","Too tight: about "+r.weeks+" weeks of work but "+days+" days left — consider a later round or a later intake"];
+  return box+'<p class="fit fit-'+verdict[0]+'">'+safe(verdict[1])+'</p>';
+}
+
+function planCard(p, now) {
+  const rounds = availableRounds(p,state.profile.year,now);
+  const current = deadlineFor(p,state.profile,state.deadlines[p.id],now);
+  const selected = current?.official ? current.date : "";
+  const rules = [[p.gre,"GRE / GMAT"],[p.english,"English proficiency"]].map(([rule,label])=>
+    '<div><dt>'+label+'</dt><dd>'+safe(rule || "Check the programme’s official requirements.")+'</dd></div>').join("");
+  const milestone = state.milestones[p.id];
+  return '<article class="surface programme-plan"><p class="hint">'+safe(p.school+" · "+p.cycle)+'</p><h2>'+safe(p.degree)+'</h2>'+
+    timing(p,current,now)+'<dl class="plan-rules">'+rules+'</dl><a href="'+safe(p.source)+'" target="_blank" rel="noopener noreferrer">Official application requirements</a>'+
+    '<div class="row plan-dates">'+
+    '<label>Published round<select data-round="'+p.id+'"><option value="">Confirm the date / use a personal target</option>'+
+    rounds.map(([iso,label])=>'<option value="'+iso+'"'+(selected===iso?" selected":"")+'>'+safe(dateLabel(iso)+" · "+label)+'</option>').join("")+
+    '</select></label><label class="target">Personal target date<input type="date" min="'+now+'" data-custom="'+p.id+'" value="'+safe(current&&!current.official?current.date:"")+'"></label>'+
+    '</div><a href="'+safe(p.scheduleSource)+'" target="_blank" rel="noopener noreferrer">Official schedule source</a>'+
+    '<details class="plan-milestone"'+(milestone?' open':'')+'><summary>Personal milestone</summary>'+
+    '<form data-milestone="'+p.id+'"><div class="row plan-dates">'+
+    '<label>Milestone<input name="title" required maxlength="90" placeholder="e.g. Submit my research article" value="'+safe(milestone?.title)+'"></label>'+
+    '<label>Target date<input name="date" type="date" required min="'+now+'" value="'+safe(milestone?.date)+'"></label></div>'+
+    '<div class="actions"><button class="secondary" type="submit">Save milestone</button>'+
+    (milestone?'<button class="text-link" type="button" data-remove-milestone="'+p.id+'">Remove milestone</button>':'')+
+    '</div></form></details></article>';
+}
+
+const feeStatus = {deferred:"On hold",unknown:"Fee to confirm",planned:"Planned",over:"Over budget",in:"Fits budget"};
+function budgetScenario() {
+  return feeScenario(state.shortlist.map(id=>index.get(id)),{
+    limits:state.feeLimits,estimates:state.feeEstimates,deferred:state.feeDeferred
+  });
+}
+
+function budgetValue(row) {
+  return row.amount===null?"Amount unverified":feeMoney(row.amount,row.currency)+(row.estimate?" · your estimate":" · published fee");
+}
+
+function budgetSummary(currency,total) {
+  const planned = feeMoney(total.planned,currency);
+  const within = total.budget===null ? planned+" planned" :
+    feeMoney(total.fits,currency)+" fits of "+feeMoney(total.budget,currency)+" budget · "+planned+" planned";
+  return within+(total.unknown?" · "+total.unknown+" to confirm":"");
+}
+
+function renderBudget(open) {
+  const {rows,totals} = budgetScenario();
+  const currencies = [...new Set(rows.map(row=>row.currency))];
+  return '<details id="fee-budget" class="surface plan-budget"'+(open?' open':'')+'>'+
+    '<summary>Application fee budget <span class="hint">· '+state.shortlist.length+' shortlisted</span></summary>'+
+    '<p class="hint">Prioritise your shortlist within each currency. This estimate counts one application fee per programme. Tuition, test fees, waivers and shared application fees are separate.</p>'+
+    '<div class="budget-limits">'+currencies.map(currency=>
+      '<label>'+currency+' budget<input type="number" inputmode="decimal" step="0.01" min="0" data-fee-limit="'+currency+'" value="'+safe(state.feeLimits[currency])+'" placeholder="No limit"></label>'+
+      '<p class="hint budget-total" data-fee-total="'+currency+'" aria-live="polite">'+safe(budgetSummary(currency,totals[currency]))+'</p>').join("")+
+    '</div><ul class="budget-programmes">'+rows.map(row=>{
+      const {programme:p,currency,status,source} = row;
+      return '<li><div class="budget-programme"><strong>'+safe(p.school)+'</strong><span class="hint">'+safe(p.degree)+'</span>'+
+        '<span class="budget-amount" data-fee-value="'+p.id+'">'+safe(budgetValue(row))+'</span>'+
+        '<a href="'+safe(source||p.source)+'" target="_blank" rel="noopener noreferrer">'+(source?"Official fee source":"Check with the university")+'</a>'+
+        '</div><div class="budget-controls"><span class="fee-status" data-fee-status="'+p.id+'" data-status="'+status+'">'+feeStatus[status]+'</span>'+
+        '<label class="check"><input type="checkbox" data-fee-include="'+p.id+'"'+(status!=="deferred"?' checked':'')+'> Include in fee plan</label>'+
+        '<label class="fee-estimate">Your estimate ('+currency+')<input type="number" inputmode="decimal" step="0.01" min="0" data-fee-estimate="'+p.id+'" value="'+safe(state.feeEstimates[p.id])+'"></label>'+
+        '</div></li>';
+    }).join("")+'</ul><p class="hint">Programmes are counted in shortlist order. Unconfirmed fees are kept outside the total until you add an estimate.</p></details>';
+}
+
+function syncBudget() {
+  const {rows,totals} = budgetScenario();
+  const budget = $("fee-budget");
+  for (const [currency,total] of Object.entries(totals)) {
+    const output = budget.querySelector('[data-fee-total="'+currency+'"]');
+    if (output) output.textContent=budgetSummary(currency,total);
+  }
+  for (const row of rows) {
+    const badge = budget.querySelector('[data-fee-status="'+row.programme.id+'"]');
+    badge.textContent=feeStatus[row.status];
+    badge.dataset.status=row.status;
+    budget.querySelector('[data-fee-value="'+row.programme.id+'"]').textContent=budgetValue(row);
+  }
+}
+
+function plannedTimeline(ids) {
+  return timeline(ids,state.profile,state.deadlines,todayLocal(),state.milestones);
+}
+
+function renderPlan() {
+  const body = $("plan-body");
+  const previousBudget = $("fee-budget")?.open ?? false;
+  if (!state.shortlist.length) {
+    body.innerHTML = '<div class="empty"><h2>Your shortlist is empty</h2><p>Choose the programmes you want to plan for.</p><button class="primary" type="button" data-stage="catalogue">Open catalogue</button></div>';
+    return;
+  }
+  const now = todayLocal();
+  if (state.planProgramme!=="all" && !state.shortlist.includes(state.planProgramme)) state.planProgramme=state.shortlist.at(-1);
+  const ids = state.planProgramme==="all"?state.shortlist:[state.planProgramme];
+  const items = plannedTimeline(ids);
+  const programmeOptions = state.shortlist.map(id=>{
+    const p = index.get(id);
+    return '<option value="'+safe(id)+'"'+(state.planProgramme===id?' selected':'')+'>'+safe(p.school+" · "+p.degree)+'</option>';
+  }).join("");
+  const missing = ids.filter(id=>!deadlineFor(index.get(id),state.profile,state.deadlines[id],now)).length;
+  const urgent = items.find(item=>item.type==="Official deadline" && item.date < (()=>{const d = new Date(now+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+14);return d.toISOString().slice(0,10);})());
+  const note = missing ? '<p class="note">'+missing+' programme'+(missing===1?" needs":"s need")+' a date for this intake. The timeline starts with a verification task.</p>' : "";
+  body.innerHTML = '<div class="surface plan-scope"><div><h2>Shortlist · '+state.shortlist.length+' programme'+(state.shortlist.length===1?'':'s')+'</h2>'+
+    '<label>View plan for<select id="plan-programme">'+programmeOptions+
+    (state.shortlist.length>1 || state.planProgramme==="all"?'<option value="all"'+(state.planProgramme==="all"?' selected':'')+'>All shortlisted programmes</option>':'')+
+    '</select></label></div><div class="actions"><button type="button" class="secondary" id="open-fee-budget">View fee budget</button>'+
+    '<button type="button" class="text-link" id="manage-shortlist">Manage shortlist</button></div></div>'+
+    '<div class="plan-options">'+ids.map(id=>planCard(index.get(id),now)).join("")+'</div>'+
+    (urgent?'<p class="note">A published deadline is less than two weeks away. Check whether your documents and test reports will arrive in time before committing to this round.</p>':"")+
+    note+'<div class="surface"><h2>Your dated checklist</h2><p class="hint">Suggested dates count back from your selected application date. Official dates and your targets have their own labels.</p>'+
+    '<ul class="timeline" id="plan-timeline">'+items.map(item=>{
+      const checked = state.completed.includes(item.key);
+      const actionable = item.type==="Suggested" || item.type==="Your milestone";
+      return '<li data-programme="'+safe(item.id)+'"'+(checked?' class="checked"':'')+'><time datetime="'+item.date+'">'+safe(dateLabel(item.date))+'</time><div>'+
+        '<span class="task-area">'+safe(item.area || index.get(item.id).school)+(ids.length>1 && item.area?' · '+safe(index.get(item.id).school):'')+'</span>'+
+        (actionable?'<label class="check"><input type="checkbox" data-task="'+safe(item.key)+'"'+(checked?' checked':'')+'><span class="task-name">'+safe(item.title)+'</span></label>':'<strong class="task-name">'+safe(item.title)+'</strong>')+
+        (item.detail?'<span class="description">'+safe(item.detail)+'</span>':'')+
+        (item.source?'<a class="task-source" href="'+safe(item.source)+'" target="_blank" rel="noopener noreferrer">Official source</a>':'')+
+        '</div><span class="type">'+safe(item.type)+'</span></li>';
+    }).join("")+'</ul><div class="actions"><button class="secondary" type="button" id="ai-strategy">Prioritise tasks with AI</button>'+
+    '<button class="secondary" type="button" id="export-cal">Export shortlist (.ics)</button>'+
+    '<button class="primary" type="button" id="plan-drafts">Open drafts</button></div>'+
+    '<p id="ai-plan-status" role="status" class="hint"></p><ol id="ai-plan-output" class="plan-priority" hidden></ol></div>'+renderBudget(previousBudget);
+}
+
+function renderDrafts() {
+  const body = $("draft-body");
+  if (!state.shortlist.length) {
+    body.innerHTML = '<div class="empty"><h2>Add a programme first</h2><p>A shortlist lets you draft materials for a specific application.</p><button class="primary" type="button" data-stage="catalogue">Open catalogue</button></div>';
+    return;
+  }
+  if (!state.shortlist.includes(state.lastDraftProgramme)) {
+    state.lastDraftProgramme=state.shortlist[0];
+    state.draftText="";
+    state.draftMode="";
+  }
+  body.innerHTML = '<form id="draft-form" class="surface"><div class="row"><label>Programme<select name="program">'+state.shortlist.map(id=>
+    '<option value="'+id+'"'+(id===state.lastDraftProgramme?" selected":"")+'>'+safe(index.get(id).school+" · "+index.get(id).degree)+'</option>').join("")+
+    '</select></label><label>Document type<select name="kind"><option value="sop">Statement of purpose</option><option value="motivation">Motivation letter</option><option value="admissions">Email to admissions</option><option value="reference">Recommendation request email</option></select></label></div>'+
+    '<section id="letter-fields" aria-labelledby="interview-title"><div class="interview-heading"><h2 id="interview-title">Your writing interview</h2>'+
+    '<button class="text-link" type="button" id="sample-letter">Try a fictional example</button></div>'+
+    '<p id="essay-policy" class="hint" hidden></p><div id="interview-body"></div></section>'+
+    '<fieldset id="email-fields" class="draft-fields" hidden disabled><label>Your facts or the question you want to ask<textarea name="notes" maxlength="650" rows="4" required placeholder="For example, ask whether your English result can be accepted."></textarea></label></fieldset>'+
+    '<div class="actions" id="draft-submit"><button class="primary" id="draft-ai" type="submit" value="ai">Generate draft</button><button class="secondary" id="draft-template" type="submit" value="template">Build a draft without AI</button></div>'+
+    '<p class="hint" id="draft-download"></p><p id="draft-status" class="hint" role="status"></p>'+
+    '<div id="draft-output" class="draft-output"'+(state.draftText?"":" hidden")+'><label><span id="draft-mode">'+safe(state.draftMode)+'</span><textarea id="draft-text" rows="14">'+safe(state.draftText)+'</textarea></label>'+
+    '<p id="letter-focus" class="hint"></p><div class="actions"><button type="button" class="secondary" id="copy-draft">Copy draft</button><a class="secondary email-draft-link" id="open-draft-email" hidden>Open in email app</a><button type="button" class="secondary" id="download-draft">Download text</button></div></div></form>';
+  $("draft-form").elements.kind.value=state.lastDraftType;
+  syncDraftForm();
+}
+
+function isEssay(kind) {
+  return kind==="sop" || kind==="motivation";
+}
+
+function draftInterview(programmeId) {
+  if (!interviewSessions.has(programmeId)) {
+    interviewSessions.set(programmeId,{answers:{},pending:{},followUps:{},step:0,review:false,editReturn:null});
+  }
+  return interviewSessions.get(programmeId);
+}
+
+function interviewLabel(question, programme) {
+  return question.key==="fit"?"Why did you choose "+programme.degree+" at "+programme.school+"?":question.label;
+}
+
+function renderInterview(programme, session) {
+  const root=$("interview-body");
+  const question=interviewQuestions[session.step];
+  const total=interviewQuestions.length;
+  if (session.review) {
+    root.innerHTML='<h3 id="interview-review" tabindex="-1">Review your answers</h3><div class="interview-review">'+interviewQuestions.map((item,i)=>
+      '<div class="interview-answer"><div><h4>'+safe(interviewLabel(item,programme))+'</h4><p>'+safe(session.answers[item.key])+'</p></div>'+
+      '<button class="text-link" type="button" data-interview-edit="'+i+'" aria-label="Edit answer '+(i+1)+'">Edit</button></div>').join("")+'</div>';
+    return;
+  }
+  const history=interviewQuestions.slice(0,session.step).map((item,i)=>
+    '<div class="interview-turn"><p class="interview-message">'+safe(interviewLabel(item,programme))+'</p>'+
+    '<div class="interview-response"><p class="interview-message">'+safe(session.answers[item.key])+'</p>'+
+    '<button class="text-link" type="button" data-interview-edit="'+i+'" aria-label="Edit earlier answer '+(i+1)+'">Edit</button></div></div>').join("");
+  const evidence=curriculum[programme.id];
+  const source=question.key==="fit"?'<div class="interview-source">'+
+    (evidence?'<p>Topics to explore: '+evidence.topics.map(topic=>safe(topic.title)).join(", ")+'.</p>':'')+
+    '<a href="'+safe(evidence?.source??programme.source)+'" target="_blank" rel="noopener noreferrer">'+
+    (evidence?"Read the official curriculum":"Read the official programme page")+'</a></div>':"";
+  const nextLabel=session.editReturn?"Save answer":session.step===total-1?"Review answers":"Send answer";
+  const canCoach=!notesOnlyEssays[programme.id];
+  const followUp=session.followUps[question.key];
+  const coaching=canCoach?'<div id="interview-followup" class="interview-message interview-followup"'+(followUp?"":" hidden")+'>'+
+    '<strong>AI follow-up</strong><p id="interview-followup-question" tabindex="-1">'+safe(followUp??"")+'</p></div>':"";
+  root.innerHTML='<p class="interview-progress">Question '+(session.step+1)+' of '+total+'</p>'+
+    '<div class="interview-thread" aria-label="Writing interview conversation">'+history+
+    '<div class="interview-message interview-question"><h3 id="interview-question" tabindex="-1">'+safe(interviewLabel(question,programme))+'</h3>'+
+    '<p id="interview-hint">'+question.hint+'</p>'+source+'</div>'+coaching+'</div>'+
+    '<label for="interview-reply">Your answer</label>'+
+    '<textarea id="interview-reply" name="interviewReply" rows="3" maxlength="650" aria-describedby="interview-question interview-hint" placeholder="Write in your own words in English.">'+
+    safe(session.pending[question.key]??session.answers[question.key]??"")+'</textarea><p id="interview-error" class="hint" role="status"></p>'+
+    '<div class="actions"><button class="primary" type="submit" value="interview">'+nextLabel+'</button>'+
+    (canCoach?'<button class="secondary" type="button" id="ask-sop-ai">Ask AI for a follow-up</button>':'')+
+    (session.editReturn?'<button class="text-link" type="button" id="interview-cancel">Cancel edit</button>':'')+'</div>'+
+    (canCoach?'<p id="interview-ai-status" class="hint" role="status"></p>':'');
+  const thread=root.querySelector(".interview-thread");
+  thread.scrollTop=thread.scrollHeight;
+}
+
+function syncDraftForm(focusInterview=false) {
+  const form=$("draft-form");
+  const kind=form.elements.kind.value;
+  const programme=index.get(form.elements.program.value);
+  const essay=isEssay(kind);
+  const session=draftInterview(programme.id);
+  const policy=essay?notesOnlyEssays[programme.id]:null;
+  $("letter-fields").hidden=!essay;
+  $("email-fields").hidden=$("email-fields").disabled=essay;
+  $("sample-letter").hidden=Boolean(policy)||Object.keys(session.answers).length>0||Object.values(session.pending).some(answer=>answer.trim());
+  $("draft-submit").hidden=essay&&!session.review;
+  $("draft-ai").hidden=Boolean(policy);
+  $("draft-ai").textContent=kind==="sop"?"Generate statement with AI":kind==="motivation"?"Generate motivation letter with AI":"Generate with local AI";
+  $("draft-template").textContent=policy?"Collect my notes":essay?"Use my answers as an outline":"Create an outline without AI";
+  $("draft-download").hidden=essay&&Boolean(policy);
+  $("draft-download").textContent=essay?
+    "First use downloads a writing model (about 388 MB). The model and your text stay on this device.":
+    "The first local AI request can download a model. Your text stays on this device.";
+  $("essay-policy").hidden=!policy;
+  syncEmailLink();
+  if (policy) $("essay-policy").innerHTML='This programme asks you to write the admissions essay yourself. Use the interview to collect your own notes. <a href="'+policy+'" target="_blank" rel="noopener noreferrer">Read the official essay instructions</a>.';
+  if (essay) {
+    renderInterview(programme,session);
+    if (focusInterview) $(session.review?"interview-review":"interview-question")?.focus();
+  } else {
+    $("interview-body").replaceChildren();
+  }
+}
+
+function saveFile(name,text,type) {
+  const url = URL.createObjectURL(new Blob([text],{type}));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+
+async function withModel(button,status,work) {
+  if (busy) {
+    status.textContent = "Another AI request is still running.";
+    return;
+  }
+  busy=true;button.disabled=true;
+  try {
+    await work(msg=>{status.textContent=msg;});
+  } catch(error) {
+    status.textContent = error.message || "The local AI is unavailable. The rules-based workflow is still available.";
+  } finally {
+    button.disabled=false;
+    busy=false;
+  }
+}
+
+function readIds(output, candidates) {
+  const positions = candidates.map(({p})=>[p.id,output.toLowerCase().search(new RegExp("(^|[^a-z0-9-])"+p.id+"(?![a-z0-9-])","i"))]);
+  return positions.filter(([,i])=>i>=0).sort((a,b)=>a[1]-b[1]).map(([id])=>id).slice(0,6);
+}
+
+async function useAIForRanking(button) {
+  const status = $("rank-status");
+  const candidates = rank(state.profile).slice(0,12);
+  await withModel(button,status,async update=>{
+    const options = candidates.map(({p})=>[p.id,p.school,tracks[p.track],p.country,p.cycle].join(" | ")).join("\n");
+    const prompt = "Rank up to six listed university IDs by study fit, never by probability of admission. Return only IDs as comma-separated text. Use only these IDs.\nProfile: "+JSON.stringify(state.profile)+"\n"+options;
+    const reply = await runModel(prompt,update);
+    state.aiOrder = readIds(reply.text,candidates);
+    if (!state.aiOrder.length) throw new Error("AI did not return catalogue IDs. Questionnaire order remains available.");
+    if (state.active==="catalogue") renderCatalogue();
+    update("Ranking refined by "+reply.engine+". This is a study-fit suggestion.");
+  });
+}
+
+async function useAIForPlan(button) {
+  const status = $("ai-plan-status");
+  const target = $("ai-plan-output");
+  const ids = state.planProgramme==="all"?state.shortlist:[state.planProgramme];
+  const tasks = plannedTimeline(ids).filter(item=>item.type==="Suggested" && !state.completed.includes(item.key)).slice(0,9);
+  if (!tasks.length) {
+    status.textContent="There are no unchecked suggested tasks in this view.";
+    return;
+  }
+  const render = items => {
+    target.replaceChildren(...items.map(item=>{
+      const row=document.createElement("li");
+      row.textContent=item.title+" · "+dateLabel(item.date)+" · "+index.get(item.id).school;
+      return row;
+    }));
+    target.hidden=false;
+  };
+  await withModel(button,status,async update=>{
+    const options = tasks.map((item,i)=>String.fromCharCode(65+i)+": "+item.date+" "+item.title);
+    const prompt = "You are helping with a university application. Pick the most important next tasks from the list. Return only up to three distinct capital letters separated by commas, such as A,B,C. Do not add a task.\n"+options.join("\n");
+    try {
+      const reply = await runModel(prompt,update,15);
+      if ($("ai-plan-status")!==status) return;
+      const choices = reply.text.trim().match(/^[A-I](?:\s*[,]\s*[A-I]){0,2}\s*[.]?$/i) ?
+        [...new Set(reply.text.toUpperCase().match(/[A-I]/g))].map(letter=>tasks[letter.charCodeAt(0)-65]).filter(Boolean) : [];
+      render(choices.length?choices:tasks.slice(0,3));
+      update(choices.length?"AI prioritised tasks already on your checklist.":"Showing the soonest unchecked tasks.");
+    } catch {
+      if ($("ai-plan-status")!==status) return;
+      render(tasks.slice(0,3));
+      update("Showing the soonest unchecked tasks. The local model is unavailable.");
+    }
+  });
+}
+
+function setDraft(text, mode) {
+  state.draftText=text; state.draftMode=mode;
+  if (!$("draft-output")) return;
+  $("draft-mode").textContent=mode;
+  $("draft-text").value=text;
+  $("draft-output").hidden=!text;
+  syncEmailLink();
+}
+
+function syncEmailLink() {
+  const link = $("open-draft-email");
+  const kind = $("draft-form").elements.kind.value;
+  const mailto = isEssay(kind) ? "" : draftMailto($("draft-text").value);
+  link.hidden=!mailto;
+  if (mailto) link.href=mailto;
+  else link.removeAttribute("href");
+}
+
+profileForm.addEventListener("input",()=>{
+  if (state.profileComplete) return;
+  saveProfile(profileValues());
+  persist();
+});
+profileForm.addEventListener("submit",event=>{
+  event.preventDefault();
+  saveProfile(profileValues());
+  if (editingProfileStep!==null) {
+    editingProfileStep=null;
+    persist();
+    renderProfile(true);
+    return;
+  }
+  if (state.profileStep<profileSteps.length-1) {
+    state.profileStep++;
+    persist();
+    renderProfile(true);
+    return;
+  }
+  state.profileComplete=true;
+  show("match");
+});
+$("profile-back").addEventListener("click",()=>{
+  if (state.profileStep===0) return;
+  state.profileStep--;
+  persist();
+  renderProfile(true);
+});
+$("profile-cancel").addEventListener("click",()=>{
+  editingProfileStep=null;
+  syncProfile();
+  renderProfile(true);
+});
+$("profile-summary-content").addEventListener("click",event=>{
+  const action = event.target.closest("[data-edit-profile]");
+  if (!action) return;
+  editingProfileStep=Number(action.dataset.editProfile);
+  syncProfile();
+  renderProfile(true);
+});
+$("edit-request").addEventListener("click",()=>{
+  const open = matchForm.hidden;
+  toggleMatchRequest(open);
+  if (open) matchForm.elements.query.focus();
+});
+$("example").addEventListener("click",()=>{
+  saveProfile({...defaultProfile,track:"management",countries:["UK","US"],country:"both",
+    goal:"I want to lead a product team that builds useful software."});
+  state.profileComplete=true;
+  state.profileStep=profileSteps.length-1;
+  syncProfile();
+  show("match");
+});
+$("sample-match").addEventListener("click",()=>{
+  matchForm.elements.query.value="Product and engineering management in the US only for 2027, with no mandatory GRE.";
+  matchForm.elements.query.focus();
+});
+matchForm.addEventListener("submit",doMatch);
+$("expand-matches").addEventListener("click",()=>{
+  state.showAllMatches=!state.showAllMatches;
+  renderMatch();
+});
+
+for (const id of ["search","country","track","selected-only"]) $(id).addEventListener("input",renderCatalogue);
+document.addEventListener("click",async event=>{
+  const button = event.target.closest("button");
+  if (!button) return;
+  if (button.dataset.stage) show(button.dataset.stage);
+  const id = button.dataset.toggle;
+  if (id && index.has(id)) {
+    const added = !state.shortlist.includes(id);
+    state.shortlist = added?[...state.shortlist,id]:state.shortlist.filter(value=>value!==id);
+    if (added) state.planProgramme=id;
+    if (state.active==="match") renderMatch(); else renderCatalogue();
+    persist();
+    $(state.active).querySelector('[data-toggle="'+id+'"]')?.focus({preventScroll:true});
+  }
+  if ("clearFilters" in button.dataset) {
+    $("search").value="";$("country").value="all";$("track").value="all";$("selected-only").checked=false;
+    renderCatalogue();$("search").focus();
+  }
+  if (button.id==="ai-rank") await useAIForRanking(button);
+  if (button.id==="ai-strategy") await useAIForPlan(button);
+  if (button.id==="export-cal") saveFile("ApplyPath-application-calendar.ics",calendarFile(plannedTimeline(state.shortlist)),"text/calendar;charset=utf-8");
+  if (button.id==="open-fee-budget") {
+    const budget = $("fee-budget");
+    budget.open=true;
+    budget.querySelector("summary").focus();
+    budget.scrollIntoView({block:"start"});
+  }
+  if (button.id==="manage-shortlist") {
+    $("search").value="";$("country").value="all";$("track").value="all";$("selected-only").checked=true;
+    show("catalogue");
+  }
+  if (button.id==="plan-drafts") {
+    if (state.planProgramme!=="all") state.lastDraftProgramme=state.planProgramme;
+    show("drafts");
+  }
+  if (button.dataset.removeMilestone) {
+    const programme = button.dataset.removeMilestone;
+    delete state.milestones[programme];
+    persist();renderPlan();
+    $("plan-body").querySelector('[data-milestone="'+programme+'"]').closest("details").querySelector("summary").focus();
+  }
+  if (button.id==="copy-draft") {
+    try { await navigator.clipboard.writeText($("draft-text").value); $("draft-status").textContent="Draft copied."; }
+    catch { $("draft-text").select(); $("draft-status").textContent="Draft selected. Copy it from the text box."; }
+  }
+  if (button.id==="download-draft") saveFile("ApplyPath-application-draft.txt",$("draft-text").value,"text/plain;charset=utf-8");
+});
+
+$("plan-body").addEventListener("change",event=>{
+  const input=event.target;
+  if (input.id==="plan-programme") {
+    state.planProgramme=input.value;
+    persist();renderPlan();$("plan-programme").focus({preventScroll:true});
+  } else if (input.dataset.feeInclude) {
+    const id = input.dataset.feeInclude;
+    state.feeDeferred=input.checked?state.feeDeferred.filter(value=>value!==id):[...new Set([...state.feeDeferred,id])];
+    persist();syncBudget();
+  } else if (input.dataset.round) {
+    const id=input.dataset.round;
+    state.deadlines[id]=input.value?{date:input.value,official:true}:{unset:true};
+    persist();renderPlan();
+    $("plan-body").querySelector('[data-round="'+id+'"]')?.focus({preventScroll:true});
+  } else if (input.dataset.custom) {
+    if (!input.checkValidity()) {input.reportValidity();return;}
+    const id=input.dataset.custom;
+    state.deadlines[id]=input.value?{date:input.value,official:false}:{unset:true};
+    persist();renderPlan();
+    $("plan-body").querySelector('[data-custom="'+id+'"]')?.focus({preventScroll:true});
+  } else if (input.dataset.task) {
+    const key=input.dataset.task;
+    state.completed=input.checked?[...new Set([...state.completed,key])]:state.completed.filter(value=>value!==key);
+    input.closest("li").classList.toggle("checked",input.checked);
+    persist();
+  }
+});
+
+$("plan-body").addEventListener("input",event=>{
+  const input = event.target;
+  const {feeLimit,feeEstimate} = input.dataset;
+  if ((!feeLimit && !feeEstimate) || !input.checkValidity()) return;
+  const values = feeLimit?state.feeLimits:state.feeEstimates;
+  if (input.value==="") delete values[feeLimit||feeEstimate];
+  else values[feeLimit||feeEstimate]=input.value;
+  persist();syncBudget();
+});
+
+$("plan-body").addEventListener("submit",event=>{
+  const id = event.target.dataset.milestone;
+  if (!state.shortlist.includes(id)) return;
+  event.preventDefault();
+  const values = new FormData(event.target);
+  const title = values.get("title").trim();
+  if (!title) {event.target.elements.title.focus();return;}
+  state.milestones[id]={title,date:values.get("date")};
+  persist();renderPlan();
+  $("plan-body").querySelector('[data-milestone="'+id+'"]').closest("details").querySelector("summary").focus();
+});
+
+$("draft-body").addEventListener("input",event=>{
+  if (event.target.id==="draft-text") {
+    state.draftText=event.target.value;
+    syncEmailLink();
+  }
+  if (event.target.id==="interview-reply") {
+    const session=draftInterview($("draft-form").elements.program.value);
+    session.pending[interviewQuestions[session.step].key]=event.target.value;
+    $("sample-letter").hidden=Object.keys(session.answers).length>0||!$("essay-policy").hidden||Boolean(event.target.value.trim());
+    $("interview-error").textContent="";
+  }
+});
+
+function clearDraftAnswer() {
+  draftRevision++;
+  setDraft("","");
+  $("letter-focus").textContent="";
+  $("draft-status").textContent="";
+}
+
+async function requestFollowUp(button,programme,session) {
+  const status=$("interview-ai-status");
+  const question=interviewQuestions[session.step];
+  const stillOnQuestion=()=>$("interview-ai-status")===status && state.active==="drafts";
+  const data=sopFollowUpPrompt(programme,question,session.answers,$("interview-reply").value.trim());
+  await withModel(button,status,async update=>{
+    const showStatus=message=>{if(stillOnQuestion()) update(message);};
+    showStatus("Starting the local writing model…");
+    const generated=await askSopFollowUp(data,showStatus);
+    if (!stillOnQuestion()) return;
+    const followUp=readSopFollowUp(generated.text,interviewLabel(question,programme));
+    if (!followUp) {
+      showStatus("The model did not return a usable question. You can continue with the interview prompt.");
+      return;
+    }
+    session.followUps[question.key]=followUp;
+    $("interview-followup-question").textContent=followUp;
+    $("interview-followup").hidden=false;
+    $("interview-followup-question").focus();
+    showStatus("Add any detail that helps you answer.");
+  });
+}
+
+$("draft-body").addEventListener("click",event=>{
+  const button=event.target.closest("button");
+  if (!button) return;
+  const edit=button.dataset.interviewEdit;
+  if (edit===undefined && !["sample-letter","interview-cancel","ask-sop-ai"].includes(button.id)) return;
+  const programme=index.get($("draft-form").elements.program.value);
+  const session=draftInterview(programme.id);
+  if (button.id==="ask-sop-ai") {
+    requestFollowUp(button,programme,session);
+    return;
+  }
+  if (edit!==undefined) {
+    session.editReturn??={step:session.step,review:session.review};
+    session.step=Number(edit);
+    session.review=false;
+    if (session.editReturn.step!==session.step) delete session.pending[interviewQuestions[session.step].key];
+  } else if (button.id==="interview-cancel") {
+    if (!session.editReturn) return;
+    delete session.pending[interviewQuestions[session.step].key];
+    Object.assign(session,session.editReturn,{editReturn:null});
+  } else {
+    if (notesOnlyEssays[programme.id] || Object.keys(session.answers).length || Object.values(session.pending).some(answer=>answer.trim())) return;
+    const topic=curriculum[programme.id]?.topics[0]?.title;
+    const finance=["quant","finance","econ"].includes(programme.track);
+    session.answers=finance?{
+      motivation:sampleLetter.motivation,
+      experience:sampleLetter.experience+" "+sampleLetter.learning,
+      fit:topic?"I want to use "+topic+" to examine the assumptions behind risk estimates.":"I want to deepen my understanding of the assumptions behind financial decisions through this degree.",
+      goal:sampleLetter.goal
+    }:{
+      motivation:"I want to understand how evidence can improve decisions in my field.",
+      experience:"In a university project, I compared two proposals against the same criteria and presented the trade-offs to my team.",
+      fit:"I chose this degree because I want to practise turning a broad question into one I can investigate systematically.",
+      goal:"After graduation, I want to work on projects where I can help teams decide what to test next."
+    };
+    session.review=true;
+    clearDraftAnswer();
+  }
+  syncDraftForm(true);
+});
+
+$("draft-body").addEventListener("change",event=>{
+  if (!["program","kind"].includes(event.target.name)) return;
+  const form=$("draft-form");
+  state.lastDraftProgramme=form.elements.program.value;
+  state.lastDraftType=form.elements.kind.value;
+  clearDraftAnswer();
+  syncDraftForm();
+});
+$("draft-body").addEventListener("submit",async event=>{
+  if (event.target.id!=="draft-form") return;
+  event.preventDefault();
+  const form=event.target;
+  const fields=Object.fromEntries(new FormData(form));
+  const {program,kind,notes}=fields;
+  const p=index.get(program);
+  if (!p) return;
+  state.lastDraftType=kind;state.lastDraftProgramme=program;
+  const status=$("draft-status");
+  const session=draftInterview(program);
+  if (isEssay(kind) && event.submitter?.value==="interview") {
+    const answer=fields.interviewReply?.trim();
+    if (!answer) {
+      $("interview-error").textContent="Write an answer before continuing.";
+      $("interview-reply").focus();
+      return;
+    }
+    const {key}=interviewQuestions[session.step];
+    session.answers={...session.answers,[key]:answer};
+    delete session.pending[key];
+    if (session.editReturn) Object.assign(session,session.editReturn,{editReturn:null});
+    else if (session.step===interviewQuestions.length-1) session.review=true;
+    else session.step++;
+    clearDraftAnswer();
+    syncDraftForm(true);
+    return;
+  }
+  const attempt=++draftRevision;
+  const stillCurrent=()=>state.active==="drafts" && $("draft-form")===form &&
+    form.elements.program.value===program && form.elements.kind.value===kind && draftRevision===attempt;
+  if (isEssay(kind)) {
+    if (!session.review) return;
+    try {
+      if (notesOnlyEssays[program]) {
+        setDraft(interviewQuestions.map(question=>question.label+"\n"+session.answers[question.key]).join("\n\n"),"Your interview notes");
+        status.textContent="Your answers are ready to copy or download.";
+        $("draft-text").focus();
+        return;
+      }
+      const name=kind==="sop"?"Statement of purpose":"Motivation letter";
+      const request=prepareInterviewDraft(p,session.answers,kind);
+      const outline=()=>setDraft(composeInterviewDraft(request,request.plans[0].id).text,name+" · Outline from your answers");
+      if (event.submitter?.value!=="ai") {
+        outline();
+        status.textContent="Your answers are arranged in an editable outline.";
+        $("draft-text").focus();
+        return;
+      }
+      await withModel(event.submitter,status,async update=>{
+        update("Loading the free writing model…");
+        try {
+          const result=await draftSopLocally(sopDraftPrompts(request),message=>{if(stillCurrent()) update(message);});
+          if (!stillCurrent()) return;
+          const draft=composeAssistedSop(request,result.text);
+          if (draft.sections) {
+            setDraft(draft.text,name+" · AI-assisted draft");
+            update("The model added connecting prose. Your original answers are included. Review the draft against the programme’s prompt.");
+          } else {
+            outline();
+            update("The model’s wording did not pass the evidence checks. Your original answers are arranged in an outline.");
+          }
+        } catch {
+          if (!stillCurrent()) return;
+          outline();
+          update("The writing model could not finish. Your original answers are arranged in an outline.");
+        }
+        $("draft-text").focus();
+      });
+    } catch(error) {status.textContent=error.message;}
+    return;
+  }
+  if (!notes?.trim()) return;
+  $("letter-focus").textContent="";
+  const baseline=draft(kind,p,notes,state.profile.goal);
+  if (event.submitter?.value!=="ai") {
+    setDraft(baseline,"Editable outline · no model");
+    status.textContent="Outline ready to edit.";
+    return;
+  }
+  await withModel(event.submitter,status,async update=>{
+    setDraft(baseline,"Editable email draft");
+    const instruction=kind==="admissions"?"Rewrite this as a single concise English question.":"Polish this English sentence without adding any facts.";
+    const reply=await runModel(instruction+" Return only the sentence.\nOriginal: "+notes.trim()+"\nRewritten:",update,64);
+    if (!stillCurrent()) return;
+    const safePart=acceptRewrite(notes,reply.text,kind);
+    setDraft(safePart?draft(kind,p,safePart,state.profile.goal):baseline,
+      safePart?"Editable draft · AI-polished wording":"Editable outline · original facts retained");
+    update(safePart?"Wording polished with "+reply.engine+". Review before using the draft.":
+      "The model’s rewrite did not preserve the original details. The outline uses your own text.");
+  });
+});
+
+$("count-nav").textContent=programmes.length;
+const linkStage=location.hash.slice(1);
+show(sections.includes(linkStage)?linkStage:sections.includes(saved.stage)?saved.stage:"profile",false);
+window.addEventListener("hashchange",()=>show(location.hash.slice(1)));
