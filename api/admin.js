@@ -3,7 +3,7 @@
 // Seeding only adds missing rows, so running it twice is harmless.
 const fs = require("fs");
 const path = require("path");
-const {db, ensureSchema, hashPassword, body, send, limited} = require("./_lib");
+const {db, ensureSchema, hashPassword, body, send, limited, materialize} = require("./_lib");
 
 const root = path.join(__dirname, "..");
 const readJson = f => { const p = path.join(root, f); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, "utf8")) : null; };
@@ -64,8 +64,15 @@ module.exports = async (req, res) => {
           created++;
         }
         await db().query(`insert into user_state (user_id, data) values ($1, $2::jsonb) on conflict (user_id) do nothing`, [id, JSON.stringify(u.state || {})]);
+        const st = await db().query("select data from user_state where user_id = $1", [id]);
+        await materialize(id, st.rows[0].data);
       }
       return send(res, 200, {done: true, created, total: users.length});
+    }
+    if (step === "materialize") {
+      const r = await db().query("select user_id, data from user_state");
+      for (const row of r.rows) await materialize(row.user_id, row.data);
+      return send(res, 200, {done: true, users: r.rowCount});
     }
     return send(res, 400, {error: "Unknown step."});
   } catch (e) {
