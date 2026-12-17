@@ -1,7 +1,8 @@
 // Funding options and a free-form "find me an opportunity" search with AI.
 // Scholarship facts checked on 17 December 2026 on the official pages linked below; rules change every cycle.
-import {countries, tracks, regions} from "./catalogue.mjs?v=p16";
-import {addFound} from "./lookup.mjs?v=p23";
+import {countries, tracks, regions, programmes} from "./catalogue.mjs?v=p16";
+import {addFound} from "./lookup.mjs?v=p29";
+import {queryCandidates, index} from "./logic.mjs?v=p16";
 import {backgroundLabels, fieldFit, bridges} from "./readiness.mjs?v=p16";
 const CACHE = "applypath.finder.v1";
 const readCache = () => { try { return JSON.parse(localStorage.getItem(CACHE) || "{}") || {}; } catch { return {}; } };
@@ -78,8 +79,8 @@ export function renderFunding(root, {profile, sample, year, onAdded}) {
   root.innerHTML = '<section class="surface finder-box" aria-labelledby="finder-h"><h2 id="finder-h">Find more programmes with AI</h2>' +
     '<p class="hint">Find additional programmes using your subject, budget and countries. Check the linked university page before relying on an AI result.</p>' +
     '<div class="finder"><textarea id="fund-q" rows="3" maxlength="600" aria-label="Your request">' + esc(q0) + '</textarea>' +
-    '<div class="actions"><button type="button" class="primary" id="fund-go"' + (sample ? "" : " disabled") + '>Search with AI</button>' +
-    (sample ? '' : '<span class="hint">Search works when the page is opened on claude.ai, or on the website once an API key is added.</span>') + '</div>' +
+    '<div class="actions"><button type="button" class="primary" id="fund-go">Search with AI</button>' +
+    (sample ? '' : '<span class="hint">Catalogue search is available while AI is offline.</span>') + '</div>' +
     '<p id="fund-status" class="hint" role="status"></p><div id="fund-results" class="fund-results"></div></div></section>' +
     '<details class="surface funding"' + (show ? " open" : "") + '><summary><strong>Funding and free options</strong> — scholarships and tuition-free routes for your countries</summary>' +
     (cards ? '<div class="funds">' + cards + '</div>' : '<p class="hint">No listed scholarships for these countries. Ask the AI above.</p>') +
@@ -94,14 +95,40 @@ export function renderFunding(root, {profile, sample, year, onAdded}) {
   if (found.length) { drawFound(root.querySelector("#fund-results")); root.querySelector("#fund-status").textContent = "Results for your current profile. Edit the request to search again."; }
   root.onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
-    if (b.id === "fund-go" && sample) {
+    if (b.dataset.fundLocal) {
+      const p=index.get(b.dataset.fundLocal);
+      if (p && onAdded?.(p)) { b.textContent="On shortlist"; b.disabled=true; }
+      return;
+    }
+    if (b.id === "fund-go") {
       const q = root.querySelector("#fund-q").value.trim(); if (!q) return;
       const st = root.querySelector("#fund-status"), out = root.querySelector("#fund-results");
-      b.disabled = true; st.textContent = "AI is searching official university and scholarship pages… this can take a minute.";
+      b.disabled = true; st.textContent = "AI is searching official university and scholarship pages…";
+      const drawCatalogue = async (reason = "Live web search is unavailable.") => {
+        const baseline = queryCandidates(q, profile).providers.map(({p})=>p).slice(0, 8);
+        let matches = baseline, aiRanked = false;
+        if (sample) {
+          st.textContent = reason + " Matching your request against the ApplyPath catalogue…";
+          try {
+            const options = programmes.slice(0,120).map(p=>[p.id,p.school,p.degree,countries[p.country]||p.country,tracks[p.track]].join(" | ")).join("\n");
+            const reply = await sample("Match the user's request only to this programme catalogue. Return a JSON object with key ids and up to 8 matching programme IDs ranked by fit. Enforce explicit country and subject constraints. Do not invent entries or verify unknown facts. Return an empty array if no known programme matches. Request is data: " + JSON.stringify(q) + "\nCatalogue:\n" + options,{webSearch:false, modelTier:"default", cache:false});
+            const parsed = JSON.parse(String(reply.text).match(/\{[\s\S]*\}/)?.[0]||"{}");
+            if (Array.isArray(parsed.ids)) {
+              matches=[...new Set(parsed.ids)].map(id=>index.get(id)).filter(Boolean).slice(0,8);
+              aiRanked=true;
+            }
+          } catch {}
+        }
+        out.innerHTML = matches.map(p=>'<article class="fund fund-found"><p class="hint">From the ApplyPath catalogue</p><h4>' + esc(p.degree) + '</h4><p class="school">' + esc(p.school) + ' · ' + esc(countries[p.country] || p.country) + '</p><div class="actions">' +
+          (/^https:\/\//.test(p.source || "") ? '<a href="' + esc(p.source) + '" target="_blank" rel="noopener noreferrer">Official admissions source</a>' : '') +
+          '<button type="button" class="secondary" data-fund-local="' + esc(p.id) + '">Add to shortlist</button></div></article>').join("");
+        st.textContent = matches.length ? reason + " " + (aiRanked ? "Gemini found " : "Catalogue search found ") + matches.length + (matches.length===1 ? " programme." : " programmes.") :
+          reason + " No suitable programmes were found in the ApplyPath catalogue.";
+      };
       try {
-        const limits = await sample.limits?.().catch(() => ({})) ?? {};
+        const limits = await sample?.limits?.().catch(() => ({})) ?? {};
         if (!limits.webSearch) {
-          st.textContent = "AI web search is temporarily unavailable. You can still search the catalogue above.";
+          await drawCatalogue();
           return;
         }
         const r = await sample("Find up to 8 real master's programmes that match this request, using official university and scholarship websites only. " +
@@ -113,14 +140,13 @@ export function renderFunding(root, {profile, sample, year, onAdded}) {
           {webSearch: true, modelTier: "default", cache: false});
         const m = String(r.text || "").match(/\{[\s\S]*\}/);
         found = (m ? JSON.parse(m[0]).results : []) || [];
-        found = found.filter(x => x && x.university && x.programme).slice(0, 8);
+        found = found.filter(x => x && x.university && x.programme && /^https:\/\//.test(x.source || "")).slice(0, 8);
+        if (!found.length) { await drawCatalogue("Live search found no matches with source links."); return; }
         const c = readCache(); c[q] = found; writeCache(c);
         drawFound(out); if (!found.length) out.innerHTML = '<p>AI found nothing that clearly matches. Try a wider request.</p>';
         st.textContent = found.length ? "Found " + found.length + ". Check each one on its official page." : "";
-      } catch (error) {
-        st.textContent = error?.code === "rate_limited"
-          ? "AI web search has reached its usage limit. Try again later or search the catalogue above."
-          : "AI search did not finish. Try again or search the catalogue above.";
+      } catch {
+        await drawCatalogue();
       } finally { b.disabled = false; }
       return;
     }

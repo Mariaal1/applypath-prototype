@@ -5,9 +5,9 @@ import {feeScenario,feeMoney} from "./fees.mjs?v=p16";
 import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=p16";
 import {getSample,getDictation,mountCoach,savedDraft} from "./coach.mjs?v=p22";
 import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=p16";
-import {loadCustomProgrammes,mountLookup,addRecord} from "./lookup.mjs?v=p23";
+import {loadCustomProgrammes,mountLookup,addRecord} from "./lookup.mjs?v=p29";
 import {rankLabel,chance} from "./rankings.mjs?v=p16";
-import {renderFunding} from "./funding.mjs?v=p26";
+import {renderFunding} from "./funding.mjs?v=p29";
 import {renderExamAdvice} from "./exams.mjs?v=p16";
 import {mountAccount,renderInbox,inboxCount,account,saveAccount} from "./inbox.mjs?v=p16";
 import * as server from "./server.mjs?v=p19";
@@ -391,7 +391,7 @@ function scheduleDatabaseSearch() {
 
 function renderFundingPanel() {
   renderFunding($("funding"),{profile:state.profile,sample:coachSample,year:state.profile.year||"2027",onAdded:p=>{
-    if (addToShortlistRec(p)) { server.shareProgramme(p); return true; }
+    if (addToShortlistRec(p)) { if (p.custom) server.shareProgramme(p); return true; }
     return state.shortlist.includes(p.id);
   }});
 }
@@ -1131,7 +1131,8 @@ $("draft-body").addEventListener("submit",async event=>{
 });
 
 mountLookup($("lookup"),{getYear:()=>state.profile.year||"2027",onAdded:p=>{
-  if (addToShortlistRec(p)) server.shareProgramme(p);
+  if (addToShortlistRec(p)) { if (p.custom) server.shareProgramme(p); return true; }
+  return state.shortlist.includes(p.id);
 }});
 function addToShortlistRec(p) {
   if (state.shortlist.includes(p.id)) return false;
