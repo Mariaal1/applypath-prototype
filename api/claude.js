@@ -70,7 +70,7 @@ async function askClaude(prompt, tier, webSearch) {
 // If the configured model is unknown (renamed or retired), the call is retried once on a stable fallback model.
 async function geminiCall(model, prompt, tier, webSearch, withThinking, share = 1) {
   const generationConfig = {maxOutputTokens: tier === "complex" ? 16384 : 8192};
-  if (withThinking) generationConfig.thinkingConfig = {thinkingLevel: tier === "complex" ? "medium" : "low"};
+  if (withThinking) generationConfig.thinkingConfig = {thinkingLevel: "low"}; // "medium" took ~110 s for a statement on gemini-4-hydrogen
   const payload = {contents: [{role: "user", parts: [{text: prompt}]}], generationConfig};
   if (webSearch) payload.tools = [{google_search: {}}];
   // Each attempt has its own time limit so a hanging model leaves time for the fallback within the function's limit (180 s in vercel.json).
