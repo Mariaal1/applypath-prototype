@@ -113,7 +113,13 @@ module.exports = async (req, res) => {
   if (req.method === "GET" && /[?&]diag=1/.test(req.url || "") && which === "gemini") {
     lastTries = [];
     try { await askGemini("Reply with one word: hello", "default", false); } catch {}
-    return res.status(200).json({provider: which, tries: lastTries});
+    let models = [];
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {headers: {"x-goog-api-key": process.env.GEMINI_API_KEY}});
+      const d = await r.json();
+      models = (d.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent")).map(m => String(m.name).replace("models/", ""));
+    } catch {}
+    return res.status(200).json({provider: which, tries: lastTries, models});
   }
   if (req.method === "GET") {
     const enabled = which === "gateway" ? await gatewayWorks(req) : Boolean(which);
