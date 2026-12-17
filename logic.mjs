@@ -327,11 +327,21 @@ export function acceptRewrite(input,output,kind) {
   return supported&&preserved?clean:"";
 }
 
+// One event in Google Calendar's "add event" page (all-day, prefilled); the user confirms it there.
+export function googleEventLink(item) {
+  const p = index.get(item.id);
+  const day = d => d.replaceAll("-","");
+  const q = new URLSearchParams({action:"TEMPLATE", text:(p?.school ? p.school+" · " : "")+item.title,
+    dates:day(item.date)+"/"+day(shift(item.date,1)), details:[item.type,item.detail,item.source || p?.scheduleSource].filter(Boolean).join("\n")});
+  return "https://calendar.google.com/calendar/render?"+q.toString();
+}
+
 export function calendarFile(items) {
   const ical = s => s.replace(/\\/g,"\\\\").replace(/\r?\n/g,"\\n").replace(/,/g,"\\,").replace(/;/g,"\\;");
   const day = d => d.replaceAll("-","");
   const stamp = new Date().toISOString().replaceAll(/[-:]/g,"").replace(/\.\d{3}Z$/,"Z");
-  const lines = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//ApplyPath//Application planner//EN","CALSCALE:GREGORIAN"];
+  const lines = ["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//ApplyPath//Application planner//EN","CALSCALE:GREGORIAN",
+    "X-WR-CALNAME:ApplyPath applications","REFRESH-INTERVAL;VALUE=DURATION:PT12H","X-PUBLISHED-TTL:PT12H"];
   for (const item of items) {
     const p = index.get(item.id);
     const uid = item.key.replace(/[^a-z0-9-]/gi,"-");

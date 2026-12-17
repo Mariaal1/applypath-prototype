@@ -405,3 +405,8 @@ dd{margin:0 0 7px;color:var(--mute)}
 .programme-preferences[open]>summary{margin-bottom:14px}
 .programme-preferences .profile-block{margin:0 0 14px}
 #switch-note:not([hidden]){margin:0 0 16px}
+.cal-export{margin-top:1.5rem;padding:1rem 1.25rem;border:1px solid var(--line,#ddd);border-radius:12px}
+.cal-export h3{margin:0 0 .25rem}
+.task-gcal{margin-left:.75rem}
+.cal-url{width:100%;margin-top:.4rem;font-size:.85rem}
+.button-link{display:inline-flex;align-items:center;text-decoration:none}

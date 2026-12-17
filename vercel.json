@@ -16,6 +16,9 @@
     },
     "api/claude.js": {
       "maxDuration": 180
+    },
+    "api/calendar.js": {
+      "includeFiles": "db/**"
     }
   }
 }

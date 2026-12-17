@@ -118,6 +118,7 @@ export async function reset(email, code, password) {
   return {...out, reload};
 }
 export const emailMode = () => info?.email || "demo";
+export async function calendarLink() { return post("./api/auth", {action: "calendar"}); }
 export async function upgrade() {
   const out = await post("./api/auth", {action: "upgrade"});
   info = {...info, user: out.user};

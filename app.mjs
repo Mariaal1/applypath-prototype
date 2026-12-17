@@ -1,5 +1,5 @@
 import {countries,profileCountries,programmes,tracks,regions} from "./catalogue.mjs?v=p16";
-import {index,relatedTracks,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile} from "./logic.mjs?v=p16";
+import {index,relatedTracks,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile,googleEventLink} from "./logic.mjs?v=p16";
 import {runModel,askSopFollowUp,draftSopLocally} from "./model.mjs?v=p16";
 import {feeScenario,feeMoney} from "./fees.mjs?v=p16";
 import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=p16";
@@ -109,6 +109,7 @@ if (!Object.hasOwn(tracks,state.profile.track)) state.profile.track=defaultProfi
 let busy = false;
 
 function persist() {
+  clearTimeout(persist.cal); persist.cal=setTimeout(storeCalendar,1500); // keep the calendar feed in step with the plan
   try {
     localStorage.setItem(storageKey,JSON.stringify({
       profile:state.profile,shortlist:state.shortlist,deadlines:state.deadlines,completed:state.completed,stage:state.active,
@@ -490,7 +491,32 @@ function plannedTimeline(ids) {
   return timeline(ids,state.profile,state.deadlines,todayLocal(),state.milestones);
 }
 
+// Calendar export: a live subscription for signed-in users (Google and Apple refresh it themselves), a .ics file for everyone.
+function calendarBlock() {
+  const live = server.online() && server.user();
+  return '<section class="cal-export" aria-labelledby="cal-h"><h3 id="cal-h">Add the plan to your calendar</h3>'+
+    (live
+      ? '<p class="hint">Subscribe once: the calendar updates itself when you change programmes or deadlines here (Google refreshes every few hours).</p>'+
+        '<div class="actions"><button class="primary" type="button" id="cal-google">Google Calendar</button><button class="secondary" type="button" id="cal-apple">Apple Calendar</button>'+
+        '<button class="text-link" type="button" id="export-cal">Download .ics file</button></div>'
+      : '<p class="hint">Download the file and open it: Apple Calendar and Outlook add all events at once. For Google Calendar, use the “+ Google Calendar” link next to a task, or import the file in Google Calendar → Settings → Import. '+
+        (server.online()?'Sign in to get a calendar that updates itself.':'')+'</p>'+
+        '<div class="actions"><button class="primary" type="button" id="export-cal">Download .ics (Apple, Outlook)</button>'+
+        '<a class="secondary button-link" href="https://calendar.google.com/calendar/r/settings/export" target="_blank" rel="noopener noreferrer">Open Google Calendar import</a></div>')+
+    '<p id="cal-status" class="hint" role="status"></p></section>';
+}
+// The latest calendar text travels with the account state, so the subscription link always serves the current plan.
+function storeCalendar() {
+  if (!server.online() || !server.user()) return;
+  try { const ics=calendarFile(plannedTimeline(state.shortlist)); if (localStorage.getItem("applypath.calendar.v1")!==ics) localStorage.setItem("applypath.calendar.v1",ics); } catch {}
+}
+async function calendarUrl() {
+  const out = await server.calendarLink();
+  return out.url;
+}
+
 function renderPlan() {
+  storeCalendar();
   const body = $("plan-body");
   const previousBudget = $("fee-budget")?.open ?? false;
   if (!state.shortlist.length) {
@@ -524,10 +550,10 @@ function renderPlan() {
         (actionable?'<label class="check"><input type="checkbox" data-task="'+safe(item.key)+'"'+(checked?' checked':'')+'><span class="task-name">'+safe(item.title)+'</span></label>':'<strong class="task-name">'+safe(item.title)+'</strong>')+
         (item.detail?'<span class="description">'+safe(item.detail)+'</span>':'')+
         (item.source?'<a class="task-source" href="'+safe(item.source)+'" target="_blank" rel="noopener noreferrer">Official source</a>':'')+
+        '<a class="task-source task-gcal" href="'+safe(googleEventLink(item))+'" target="_blank" rel="noopener noreferrer" aria-label="Add “'+safe(item.title)+'” to Google Calendar">+ Google Calendar</a>'+
         '</div><span class="type">'+safe(item.type)+'</span></li>';
     }).join("")+'</ul><div class="actions">'+
-    '<button class="secondary" type="button" id="export-cal">Export shortlist (.ics)</button>'+
-    '<button class="primary" type="button" id="plan-drafts">Write my statement →</button></div>'+
+    '<button class="primary" type="button" id="plan-drafts">Write my statement →</button></div>'+calendarBlock()+
     '<p id="ai-plan-status" role="status" class="hint"></p><ol id="ai-plan-output" class="plan-priority" hidden></ol></div>'+renderBudget(previousBudget);
 }
 
@@ -858,6 +884,16 @@ document.addEventListener("click",async event=>{
   }
   if (button.id==="ai-strategy") await useAIForPlan(button);
   if (button.id==="export-cal") saveFile("ApplyPath-application-calendar.ics",calendarFile(plannedTimeline(state.shortlist)),"text/calendar;charset=utf-8");
+  if (button.id==="cal-google" || button.id==="cal-apple") {
+    const st=$("cal-status"); storeCalendar(); button.disabled=true; if (st) st.textContent="Preparing your calendar link…";
+    calendarUrl().then(url=>{
+      const webcal=url.replace(/^https?:/,"webcal:");
+      const target=button.id==="cal-google" ? "https://calendar.google.com/calendar/r?cid="+encodeURIComponent(webcal) : webcal;
+      if (st) st.innerHTML=(button.id==="cal-google"?"Google Calendar opened in a new tab: confirm “Add”. ":"Your calendar app should open: confirm the subscription. ")+
+        'Link for other apps: <input class="cal-url" readonly value="'+safe(url)+'" aria-label="Calendar subscription link">';
+      window.open(target,"_blank","noopener");
+    }).catch(()=>{ if (st) st.textContent="Could not create the calendar link. Try again, or download the .ics file."; }).finally(()=>{ button.disabled=false; });
+  }
   if (button.id==="open-fee-budget") {
     const budget = $("fee-budget");
     budget.open=true;
@@ -1152,7 +1188,7 @@ function openAccountNow(message,need) {
 }
 function showPlans(reason) {
   openPlans({reason,account,openAccount:openAccountWith,
-    needsAccount:()=>!server.online()?"":!server.user()?"account":!server.user().email_verified?"verify":"",
+    needsAccount:()=>!server.online()?"":!server.user()?"account":(!server.user().email_verified && server.emailMode()==="email")?"verify":"",
     upgrade:server.online()?async()=>{ const u=await server.upgrade(); useServerPlan(u.plan); return u; }:null,saveAccount:(n,e)=>{ saveAccount(n,e); $("account").renderAccount?.(); syncAccountButton(); },
     onUpgrade:()=>{ syncAccountButton(); $("account").renderAccount?.(); syncPlanUI(); if (state.active) show(state.active,false); }});
 }
@@ -1188,7 +1224,7 @@ server.detect().then(info=>{
   if (!info.db) return;
   useServerPlan(info.user?.plan||"free");
   mountServerAccount($("account"),{onChange:()=>{ useServerPlan(server.user()?.plan||"free"); syncAccountButton(); if (state.active) show(state.active,false);
-      if (resumePlans && server.user()?.email_verified) { resumePlans=false; toggleAccount(false); showPlans("Your email is confirmed. Now choose your plan."); } },onPlans:()=>{ toggleAccount(false); showPlans(""); },planLabel:()=>isPaid()?"Plus":"Free"});
+      if (resumePlans && server.user() && (server.user().email_verified || server.emailMode()!=="email")) { resumePlans=false; toggleAccount(false); showPlans("Your email is confirmed. Now choose your plan."); } },onPlans:()=>{ toggleAccount(false); showPlans(""); },planLabel:()=>isPaid()?"Plus":"Free"});
   server.onSyncStatus(s=>{ const n=document.getElementById("sync-note"); if (n) n.textContent = s==="saving"?"Saving to your account…":s==="saved"?"All changes saved to your account.":"Could not save — check your connection."; });
   if (info.user) { server.startSync(); const a=account(); if (a.email!==info.user.email) saveAccount(info.user.name,info.user.email); }
   syncAccountButton();

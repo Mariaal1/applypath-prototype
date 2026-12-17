@@ -7,6 +7,7 @@
 //   forgot {email}                   -> emails a reset code
 //   reset  {email, code, password}   -> sets a new password and signs in
 //   upgrade                          -> Plus for one admission cycle (12 months); needs a confirmed email; demo payment
+//   calendar                         -> {url} of the user's calendar subscription feed (creates the secret token once)
 //   logout
 const {db, ensureSchema, hashPassword, checkPassword, setSession, clearSession, currentUser, body, send, limited,
   issueCode, checkCode, sendCodeEmail} = require("./_lib");
@@ -35,10 +36,22 @@ module.exports = async (req, res) => {
     if (action === "logout") { clearSession(res); return send(res, 200, {ok: true}); }
     if (limited(req, "auth", 15)) return send(res, 429, {error: "Too many attempts. Wait a minute and try again."});
 
+    if (action === "calendar") {
+      const u = await currentUser(req);
+      if (!u) return send(res, 401, {error: "Sign in first."});
+      let tok = (await db().query("select calendar_token from users where id = $1", [u.id])).rows[0]?.calendar_token;
+      if (!tok) {
+        tok = require("crypto").randomBytes(24).toString("base64url");
+        await db().query("update users set calendar_token = $2 where id = $1", [u.id, tok]);
+      }
+      const host = String(req.headers["x-forwarded-host"] || req.headers.host || "");
+      return send(res, 200, {url: "https://" + host + "/api/calendar?t=" + tok});
+    }
     if (action === "upgrade") {
       const u = await currentUser(req);
       if (!u) return send(res, 401, {error: "Create an account or sign in first."});
-      if (!u.email_verified) return send(res, 403, {error: "Confirm your email first.", needsVerification: true});
+      // Confirmation is required only when the site can send emails; otherwise it would block everyone.
+      if (!u.email_verified && emailMode() === "email") return send(res, 403, {error: "Confirm your email first.", needsVerification: true});
       if (u.plan !== "free") return send(res, 200, {user: publicUser(u)});
       // Prototype: the payment is simulated. A real payment provider would call this only after a confirmed charge.
       await db().query("update subscriptions set ends_on = current_date where user_id = $1 and ends_on is null", [u.id]);
