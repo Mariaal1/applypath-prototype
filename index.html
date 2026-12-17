@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f4f6f1">
   <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
   <title>ApplyPath · Graduate admissions planner</title>
-  <link rel="stylesheet" href="./style.css?v=p16">
+  <link rel="stylesheet" href="./style.css?v=p23">
   <script src="./claude-shim.js?v=p17"></script>
-  <script type="module" src="./app.mjs?v=p22"></script>
+  <script type="module" src="./app.mjs?v=p23"></script>
 </head>
 <body>
   <header class="mast">
@@ -29,14 +29,11 @@
     <nav aria-label="Application stages">
       <ol class="stages">
         <li><button type="button" data-stage="profile" aria-current="step"><span aria-hidden="true">01</span>Profile</button></li>
-        <li class="choose-step"><button type="button" data-stage="match"><span aria-hidden="true">02</span>Your matches</button></li>
-        <li class="choose-step"><button type="button" data-stage="catalogue"><span aria-hidden="true">03</span>Programmes &amp; gaps <small id="count-nav"></small></button></li>
-        <li class="collapse-step" hidden><button type="button" class="nav-collapse" id="nav-collapse">▴ Collapse choosing steps</button></li>
-        <li class="shortlist-step" hidden><button type="button" id="nav-shortlist" data-reopen="catalogue"><span aria-hidden="true">✓</span><span class="nav-shortlist-text">My shortlist <small id="nav-shortlist-count"></small><em>Change programmes</em></span></button></li>
-        <li><button type="button" data-stage="plan"><span aria-hidden="true">04</span>Strategy &amp; calendar</button></li>
-        <li><button type="button" data-stage="drafts"><span aria-hidden="true">05</span>Statement &amp; letters</button></li>
-        <li><button type="button" data-stage="docs"><span aria-hidden="true">06</span>Documents</button></li>
-        <li><button type="button" data-stage="inbox"><span aria-hidden="true">07</span>Letters to universities <small id="inbox-count"></small></button></li>
+        <li><button type="button" data-stage="catalogue"><span aria-hidden="true">02</span>Choose programmes</button></li>
+        <li><button type="button" data-stage="plan"><span aria-hidden="true">03</span>Strategy &amp; calendar</button></li>
+        <li><button type="button" data-stage="drafts"><span aria-hidden="true">04</span>Statement &amp; letters</button></li>
+        <li><button type="button" data-stage="docs"><span aria-hidden="true">05</span>Documents</button></li>
+        <li><button type="button" data-stage="inbox"><span aria-hidden="true">06</span>Letters to universities <small id="inbox-count"></small></button></li>
       </ol>
       <p class="plan-usage" id="plan-usage" aria-live="polite"></p>
     </nav>
@@ -126,56 +123,43 @@
           </div>
         </form>
       </section>
-      <section id="match" class="view" aria-labelledby="match-title" hidden>
-        <div class="intro">
-          <div class="eyebrow">02 / Your matches</div>
-          <h1 id="match-title" tabindex="-1">Programmes that fit what you want</h1>
-          <p>Matched to what you described on the first step, with what you still need for each. Below the catalogue matches, AI can search every other university for you.</p>
-          <button class="text-link" type="button" data-stage="profile">Change what you’re looking for</button>
-        </div>
-        <form id="match-form" class="surface" hidden aria-hidden="true">
-          <label>Your request<textarea name="query" rows="3" minlength="2" maxlength="350" required placeholder="Product management in the US for 2027, with hands-on projects"></textarea></label>
-          <div class="actions">
-            <button class="primary" type="submit">Find matches with AI</button>
-            <button class="secondary" type="button" id="sample-match">Use a sample request</button>
-            <button class="text-link" type="button" data-stage="catalogue">Browse all programmes</button>
-          </div>
-          <p class="hint">Matching runs on this device. The first request downloads a compact model.</p>
-        </form>
-        <div id="match-info" class="result-bar" hidden>
-          <div><strong id="match-count" aria-live="polite"></strong><p id="match-status" class="hint" role="status"></p></div>
-          <button type="button" id="expand-matches" class="secondary" aria-controls="match-cards" aria-expanded="false" hidden></button>
-        </div>
-        <div id="match-extra" class="match-extra"></div>
-        <div id="funding"></div>
-        <div id="match-cards" class="cards"></div>
-        <div id="db-matches"></div>
-        <div id="match-dock" class="dock" hidden><span id="match-selection"></span><button type="button" data-stage="plan" id="match-to-plan" class="primary">Build my plan</button></div>
-      </section>
       <section id="catalogue" class="view" aria-labelledby="catalogue-title" hidden>
         <div class="intro">
-          <div class="eyebrow">03 / Programme catalogue</div>
-          <h1 id="catalogue-title" tabindex="-1">Where you fit and what you still need</h1>
-          <p>Each programme shows how ready you are today and what you still need, based on your answers and its published rules. Shortlist the ones you want to plan for.</p>
+          <div class="eyebrow">02 / Programme selection</div>
+          <h1 id="catalogue-title" tabindex="-1">Choose where to apply</h1>
+          <p>Compare programmes against your preferences and save the ones you want to plan for.</p>
         </div>
-        <div id="db-catalogue"></div>
-        <div id="lookup"></div>
-        <div class="filters" aria-label="Catalogue filters">
+        <div class="choice-toolbar">
+          <div class="choice-preferences">
+            <p id="choice-preferences"></p>
+            <button class="text-link" type="button" data-stage="profile">Edit preferences</button>
+          </div>
+          <button type="button" data-stage="plan" id="to-plan" class="primary">Build my plan</button>
+        </div>
+        <div class="choice-views" role="group" aria-label="Programme list">
+          <button type="button" data-programme-view="recommended" aria-pressed="false">Recommended</button>
+          <button type="button" data-programme-view="all" aria-pressed="false">All programmes</button>
+          <button type="button" data-programme-view="shortlist" aria-pressed="false">Shortlist <span id="selection-count"></span></button>
+        </div>
+        <div class="filters choice-filters" aria-label="Programme filters">
           <label>Search<input id="search" type="search" placeholder="University, programme or city"></label>
           <label>Country<select id="country"><option value="all">All countries</option></select></label>
           <label>Subject<select id="track"><option value="all">All subjects</option></select></label>
-          <label class="check"><input type="checkbox" id="selected-only"> Shortlist only</label>
         </div>
-        <div class="result-bar">
-          <div><strong id="result-count" aria-live="polite"></strong><p class="hint" id="rank-status">Ordered using your questionnaire answers.</p></div>
-          
-        </div>
+        <details class="choice-tools">
+          <summary>Search beyond the catalogue with AI</summary>
+          <div id="funding"></div>
+          <div id="lookup"></div>
+        </details>
+        <div class="result-bar"><div><strong id="result-count" aria-live="polite"></strong><p class="hint" id="rank-status"></p></div></div>
+        <div id="match-extra" class="match-extra"></div>
         <div id="cards" class="cards"></div>
-        <div class="dock"><span id="selection-count" aria-live="polite"></span><button type="button" data-stage="plan" id="to-plan" class="primary">Build my plan</button></div>
+        <p id="choice-status" class="hint" role="status"></p>
+        <div class="actions choice-more"><button type="button" id="expand-matches" class="secondary" hidden>Show more programmes</button></div>
       </section>
       <section id="plan" class="view" aria-labelledby="plan-title" hidden>
         <div class="intro">
-          <div class="eyebrow">04 / Application strategy</div>
+          <div class="eyebrow">03 / Application strategy</div>
           <h1 id="plan-title" tabindex="-1">Decide where to apply and what to do next</h1>
           <p>For each programme: can you close the gaps before the deadline? Then plan tests, documents and milestones, and compare application fees.</p>
         </div>
@@ -184,7 +168,7 @@
       </section>
       <section id="drafts" class="view" aria-labelledby="drafts-title" hidden>
         <div class="intro">
-          <div class="eyebrow">05 / Application materials</div>
+          <div class="eyebrow">04 / Application materials</div>
           <h1 id="drafts-title" tabindex="-1">Prepare your statement of purpose</h1>
           <p>Talk through a project, what you want to study and why this programme fits. Review your answers before building a draft.</p>
         </div>
@@ -192,7 +176,7 @@
       </section>
       <section id="docs" class="view" aria-labelledby="docs-title" hidden>
         <div class="intro">
-          <div class="eyebrow">06 / Documents</div>
+          <div class="eyebrow">05 / Documents</div>
           <h1 id="docs-title" tabindex="-1">Your document folders</h1>
           <p>One folder for each programme on your shortlist: what to send, what is ready, and your files in one place.</p>
         </div>
@@ -200,7 +184,7 @@
       </section>
       <section id="inbox" class="view" aria-labelledby="inbox-title" hidden>
         <div class="intro">
-          <div class="eyebrow">07 / Letters to universities</div>
+          <div class="eyebrow">06 / Letters to universities</div>
           <h1 id="inbox-title" tabindex="-1">Write to admissions</h1>
           <p>One conversation for each programme on your shortlist. AI drafts the letter, it opens ready to send in your own mailbox, and you keep the replies and the to-dos here.</p>
         </div>

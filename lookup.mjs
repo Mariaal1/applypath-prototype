@@ -88,7 +88,7 @@ export function addFound({university, country_code, country, web}, v, year) {
 }
 
 // Renders the "find any programme" panel into root. onAdded(record) is called after the user adds it.
-export function mountLookup(root, {year, onAdded}) {
+export function mountLookup(root, {getYear, onAdded}) {
   let picked = null, preview = null, busy = false;
   root.innerHTML =
     '<details class="surface lookup"><summary><strong>Can’t find your programme?</strong> Search 10,000+ universities and let the AI look it up on the official site</summary>' +
@@ -138,6 +138,7 @@ export function mountLookup(root, {year, onAdded}) {
       try {
         let search = false;
         try { search = Boolean((await sample.limits?.())?.webSearch); } catch {}
+        const year = getYear();
         const res = await sample(lookupPrompt(uni, prog, year), {webSearch: search, modelTier: "default", cache: false});
         const v = parseJSON(res.text);
         if (!v || v.found === false) { status("AI could not find an official page for this programme. Check the spelling or the university’s site."); return; }

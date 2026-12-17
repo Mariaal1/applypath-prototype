@@ -1,26 +1,26 @@
 import {countries,profileCountries,programmes,tracks,regions} from "./catalogue.mjs?v=p16";
-import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile} from "./logic.mjs?v=p16";
-import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=p16";
+import {index,relatedTracks,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile} from "./logic.mjs?v=p16";
+import {runModel,askSopFollowUp,draftSopLocally} from "./model.mjs?v=p16";
 import {feeScenario,feeMoney} from "./fees.mjs?v=p16";
 import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=p16";
 import {getSample,getDictation,mountCoach,savedDraft} from "./coach.mjs?v=p22";
 import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=p16";
-import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=p16";
-import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=p16";
-import {renderFunding,autoSearch} from "./funding.mjs?v=p16";
+import {loadCustomProgrammes,mountLookup,addRecord} from "./lookup.mjs?v=p23";
+import {rankLabel,chance} from "./rankings.mjs?v=p16";
+import {renderFunding} from "./funding.mjs?v=p23";
 import {renderExamAdvice} from "./exams.mjs?v=p16";
 import {mountAccount,renderInbox,inboxCount,account,saveAccount} from "./inbox.mjs?v=p16";
 import * as server from "./server.mjs?v=p19";
-import {mountServerAccount,mountProgrammeDb} from "./dbui.mjs?v=p19";
+import {mountServerAccount} from "./dbui.mjs?v=p23";
 import {openPlans,canShortlist,canWrite,markWritten,plan,isPaid,useServerPlan,FREE_PROGRAMMES} from "./plans.mjs?v=p16";
 import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=p16";
 loadCustomProgrammes();
 import {curriculum,sampleLetter,interviewQuestions,notesOnlyEssays,prepareInterviewDraft,composeInterviewDraft,sopFollowUpPrompt,readSopFollowUp,sopDraftPrompts,composeAssistedSop} from "./letter.mjs?v=p16";
 
 const $ = id => document.getElementById(id);
-const sections = ["profile","match","catalogue","plan","drafts","docs","inbox"];
-const initialMatchCount = 8;
-let returnToMatch = false;
+const sections = ["profile","catalogue","plan","drafts","docs","inbox"];
+const PAGE_SIZE = 12;
+const programmeViews = ["recommended", "all", "shortlist"];
 const interviewSessions = new Map();
 let coachSample = null;
 let draftRevision = 0;
@@ -32,21 +32,22 @@ const hasLegacyProfile = Object.entries(defaultProfile).some(([key,value])=>
   key!=="countries" && Object.hasOwn(savedProfile,key) && savedProfile[key]!==value) || !!saved.shortlist?.length;
 const savedCountries = profileCountries(hasLegacyProfile || Array.isArray(savedProfile.countries)?savedProfile:null);
 const state = {
-  phase:saved.phase==="apply"?"apply":"choose",
   profile:{...defaultProfile,background:"",...savedProfile,countries:savedCountries},
   profileComplete:saved.profileComplete ?? hasLegacyProfile,
   profileStep:Number.isInteger(saved.profileStep) && saved.profileStep>=0 && saved.profileStep<4?saved.profileStep:0,
   shortlist:Array.isArray(saved.shortlist) ? [...new Set(saved.shortlist.filter(id=>index.has(id)))] : [],
   deadlines:saved.deadlines ?? {},
   completed:Array.isArray(saved.completed)?saved.completed:[],
-  active:"profile", aiOrder:[], matchResults:[], matchTags:[], matchState:"", showAllMatches:false, matchVersion:0,
+  active:"profile", matchResults:[],
+  programmeView:programmeViews.includes(saved.programmeView) ? saved.programmeView : (saved.profileComplete ?? hasLegacyProfile) ? "recommended" : "all",
+  visibleProgrammes:PAGE_SIZE,
   planProgramme:saved.planProgramme==="all" || index.has(saved.planProgramme) ? saved.planProgramme : null,
   milestones:saved.milestones ?? {}, feeLimits:saved.feeLimits ?? {}, feeEstimates:saved.feeEstimates ?? {},
   feeDeferred:Array.isArray(saved.feeDeferred)?saved.feeDeferred:[],
   draftText:"", draftMode:"", lastDraftType:"sop", lastDraftProgramme:""
 };
 const profileForm = $("profile-form");
-const matchForm = $("match-form");
+let databaseRows = [], databaseTotal = 0, databaseQueryId = 0, databaseTimer, databaseLoading = false;
 let editingProfileStep = null;
 for (const select of [profileForm.elements.track,$("track")]) {
   for (const [id,label] of Object.entries(tracks)) {
@@ -111,7 +112,7 @@ function persist() {
   try {
     localStorage.setItem(storageKey,JSON.stringify({
       profile:state.profile,shortlist:state.shortlist,deadlines:state.deadlines,completed:state.completed,stage:state.active,
-      profileComplete:state.profileComplete,profileStep:state.profileStep,phase:state.phase,
+      profileComplete:state.profileComplete,profileStep:state.profileStep,programmeView:state.programmeView,
       planProgramme:state.planProgramme,milestones:state.milestones,feeLimits:state.feeLimits,
       feeEstimates:state.feeEstimates,feeDeferred:state.feeDeferred
     }));
@@ -229,33 +230,19 @@ function saveProfile(nextProfile) {
   const changed=JSON.stringify(nextProfile)!==JSON.stringify(state.profile);
   state.profile=nextProfile;
   if (!changed) return;
-  state.phase="choose";
-  syncPhase();
-  state.aiOrder=[];
-  $("rank-status").textContent="Ordered using your questionnaire answers.";
-  matchForm.elements.query.value=profileRequest(nextProfile);
-  state.matchVersion++;
-  state.matchState="";state.matchResults=[];state.matchTags=[];state.showAllMatches=false;
-  $("match-status").textContent="";
+  state.matchResults=[];
+  refreshRecommendations();
 }
-
-function toggleMatchRequest() { matchForm.hidden=true; }
 
 function syncInboxCount() { const n=inboxCount(state.shortlist); $("inbox-count").textContent=n?n+" new":""; }
-function syncPhase() {
-  syncInboxCount(); syncPlanUI();
-  const apply = state.phase==="apply" && state.shortlist.length>0;
-  document.querySelector(".stages .collapse-step").hidden = apply || !state.shortlist.length;
-  document.querySelectorAll(".stages .choose-step").forEach(li=>{li.hidden=apply;});
-  document.querySelector(".stages .shortlist-step").hidden=!apply;
-  $("nav-shortlist-count").textContent=state.shortlist.length;
-}
+function syncNavigation() { syncInboxCount(); syncPlanUI(); }
+
 function show(stage, focus = true) {
+  if (stage==="match") { stage="catalogue"; state.programmeView="recommended"; }
   if (!sections.includes(stage)) return;
-  if (["plan","drafts","docs","inbox"].includes(stage) && state.shortlist.length) state.phase="apply";
-  if (["match","catalogue"].includes(stage)) state.phase="choose";
+  const previous = state.active;
   state.active = stage;
-  syncPhase();
+  syncNavigation();
   if (focus && location.hash !== "#"+stage) history.replaceState(null,"","#"+stage);
   for (const id of sections) {
     $(id).hidden = id!==stage;
@@ -267,15 +254,10 @@ function show(stage, focus = true) {
     syncProfile();
     renderProfile();
   }
-  if (stage==="catalogue") renderCatalogue();
-  if (stage==="match") {
-    renderMatch();
-    renderFundingPanel();
-    $("db-matches").refresh?.();
-    if (!state.matchState) {
-      if (!matchForm.elements.query.value.trim()) matchForm.elements.query.value=profileRequest(state.profile);
-      if (!busy) matchForm.requestSubmit();
-    }
+  if (stage==="catalogue") {
+    scheduleDatabaseSearch();
+    renderCatalogue();
+    if (previous!==stage || !$("funding").hasChildNodes()) renderFundingPanel();
   }
   if (stage==="plan") { renderPlan(); renderExamAdvice($("plan-exam-advice"),state.shortlist.map(id=>index.get(id)).filter(Boolean),state.profile,"your shortlist"); }
   if (stage==="drafts") renderDrafts();
@@ -291,14 +273,7 @@ function show(stage, focus = true) {
 }
 
 function filters() {
-  return {query:$("search").value, country:$("country").value,track:$("track").value,shortlist:$("selected-only").checked};
-}
-
-function order() {
-  const ranked = rank(state.profile);
-  if (!state.aiOrder.length) return ranked;
-  const priority = new Map(state.aiOrder.map((id,i)=>[id,i]));
-  return ranked.sort((a,b)=>(priority.get(a.p.id)??100)-(priority.get(b.p.id)??100));
+  return {query:$("search").value, country:$("country").value,track:$("track").value,shortlist:state.programmeView==="shortlist"};
 }
 
 function overview(p, reason) {
@@ -318,11 +293,11 @@ function overview(p, reason) {
       (t.source?' · <a href="'+safe(t.source)+'" target="_blank" rel="noopener noreferrer">source</a>':''):
       'not checked yet'+(coachSample?' <button type="button" class="text-link" data-tuition="'+p.id+'">Check with AI</button>':''))+'</p>';
   const date = next?safe(dateLabel(next.date)+(next.official?" · published round":" · your target")):"Confirm a round for your intake";
-  return '<article class="card" data-selected="'+selected+'"><div class="meta">'+safe(countries[p.country]+" · "+p.city+" · "+p.cycle)+'</div><h2>'+safe(p.degree)+'</h2><p class="school">'+safe(p.school)+'</p>'+level+'<p class="match">'+safe(reason)+'</p>'+readyBox(p,!!next)+fee+
+  return '<article class="card" data-selected="'+selected+'"><div class="meta">'+safe([countries[p.country]||p.countryName||p.country,p.city,p.cycle].filter(Boolean).join(" · "))+'</div><h2>'+safe(p.degree)+'</h2><p class="school">'+safe(p.school)+'</p>'+level+'<p class="match">'+safe(reason)+'</p>'+readyBox(p,!!next)+fee+
     '<p class="fee-line"><strong>Apply by:</strong> '+date+'</p>'+
     '<details class="card-more"><summary>Requirements and how the chance is estimated</summary>'+chanceNote+'<dl>'+
     '<dt>Academic entry</dt><dd>'+academic+'</dd><dt>GRE / GMAT</dt><dd>'+gre+'</dd><dt>English</dt><dd>'+english+'</dd><dt>Documents</dt><dd>'+documents+'</dd></dl></details>'+
-    '<div class="card-foot"><a href="'+p.source+'" target="_blank" rel="noopener noreferrer">Official admissions source</a><div class="actions"><button type="button" class="'+(selected?"secondary":"primary")+'" data-toggle="'+p.id+'" aria-pressed="'+selected+'">'+(selected?"Remove from shortlist":"Add to shortlist")+'</button></div></div></article>';
+    '<div class="card-foot">'+(p.source?'<a href="'+safe(p.source)+'" target="_blank" rel="noopener noreferrer">Official admissions source</a>':'')+'<div class="actions"><button type="button" class="'+(selected?"secondary":"primary")+'" data-toggle="'+p.id+'" aria-pressed="'+selected+'">'+(selected?"Remove from shortlist":"Add to shortlist")+'</button></div></div></article>';
 }
 
 function readyBox(p, hasDate) {
@@ -332,73 +307,106 @@ function readyBox(p, hasDate) {
     (r.ok.length?'<p class="ready-ok">✓ '+r.ok.map(safe).join(" · ")+'</p>':'')+'</div>';
 }
 
+function refreshRecommendations() {
+  const {providers} = queryCandidates(profileRequest(state.profile), state.profile);
+  const risky = p => Number(fieldFit(p.track,state.profile.background)==="hard");
+  state.matchResults=providers.slice().sort((a,b)=>risky(a.p)-risky(b.p));
+}
+
+function preferenceText(profile) {
+  const selected = profile.countries || [];
+  const where = profile.countryAny || !selected.length ? "All destinations" : selected.length>3
+    ? selected.length + " countries" : selected.map(id=>countries[id]||id).join(", ");
+  const budget = profile.budget === "free" ? "Free or fully funded" : profile.budget !== "any"
+    ? "Up to €" + Number(profile.budget).toLocaleString("en-GB") + " per year" : "";
+  return [profile.interest?.trim() || tracks[profile.track] || "All subjects",where,profile.year+" entry",budget].filter(Boolean).join(" · ");
+}
+
 function renderCatalogue() {
-  const result = filterRank(order(),filters(),state.shortlist);
-  $("result-count").textContent = result.length+" of "+programmes.length+" programmes";
-  $("count-nav").textContent = programmes.length;
-  $("selection-count").textContent = state.shortlist.length+" shortlisted";
-  $("to-plan").disabled = state.shortlist.length===0;
-  $("cards").innerHTML = result.length ? result.map(({p,reason})=>overview(p,reason)).join("") :
-    '<div class="empty"><h2>No programmes match these filters</h2><p>Try a different term or show all programmes.</p><button type="button" class="secondary" data-clear-filters>Clear filters</button></div>';
+  const view = state.programmeView, f = filters();
+  const base = view === "recommended" ? state.matchResults : rank(state.profile);
+  const filtered = filterRank(base,f,state.shortlist);
+  const excluded = view === "recommended" ? filtered.filter(({p})=>overBudget(p.id,state.profile)===true) : [];
+  const visibleLocal = state.showOverBudget ? filtered : filtered.filter(row=>!excluded.includes(row));
+  const existing = new Set(programmes.map(p=>p.id));
+  const database = view === "shortlist" ? [] : databaseRows.filter(p=>!existing.has(p.id)).map(p=>({p,reason:p.origin === "user" ? "Found by AI search. Check the source." : "From an open dataset. Check the source."}));
+  const result = [...visibleLocal, ...database];
+  const shown = result.slice(0, state.visibleProgrammes);
+  const total = visibleLocal.length + Math.max(database.length, databaseTotal - (databaseRows.length - database.length));
+  $("result-count").textContent = total ? (shown.length < total ? "Showing " + shown.length + " of " : "") + total + (total === 1 ? " programme" : " programmes") : "0 programmes";
+  $("choice-preferences").textContent = preferenceText(state.profile);
+  $("selection-count").textContent = "("+state.shortlist.length+")";
+  $("to-plan").disabled = !state.shortlist.length;
+  document.querySelectorAll(".choice-views [data-programme-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.programmeView===view)));
+  $("rank-status").textContent = view === "recommended" ? "Based on your profile and published requirements." :
+    view === "shortlist" ? "Saved programmes appear in your application plan." : "Browse the full catalogue or narrow your search.";
+  const unchecked=filtered.filter(({p})=>!tuitionOf(p.id)).length;
+  $("match-extra").innerHTML = (excluded.length ? '<p class="hint">'+excluded.length+' over your budget '+(state.showOverBudget?'shown':'hidden')+'. <button type="button" class="text-link" id="toggle-over">'+(state.showOverBudget?'Hide them':'Show them')+'</button></p>' : '') +
+    (view === "recommended" && state.profile.budget!=="any" && unchecked && coachSample ? '<p class="hint">'+unchecked+' with tuition to check. <button type="button" class="text-link" id="check-all-tuition">Check tuition with AI</button></p>':'');
+  $("cards").innerHTML = shown.length ? shown.map(({p,reason})=>overview(p,reason)).join("") :
+    view === "shortlist" && !state.shortlist.length ? '<div class="empty"><h2>Your shortlist is empty</h2><p>Save a programme to see it here and build a plan.</p><button type="button" class="secondary" data-programme-view="recommended">See recommendations</button></div>' :
+    '<div class="empty"><h2>No programmes match these filters</h2><p>Try a different term or browse all programmes.</p><div class="actions"><button type="button" class="secondary" data-clear-filters>Clear filters</button>' +
+    (view === "all" ? '' : '<button type="button" class="text-link" data-programme-view="all">View all programmes</button>') + '</div></div>';
+  $("expand-matches").hidden = shown.length>=total;
+  $("expand-matches").disabled = databaseLoading;
+}
+
+function resetProgrammeFilters() { $("search").value=""; $("country").value="all"; $("track").value="all"; }
+
+function setProgrammeView(view, reset = false) {
+  if (reset) resetProgrammeFilters();
+  state.programmeView=view;
+  state.visibleProgrammes=PAGE_SIZE;
+  state.showOverBudget=false;
+  scheduleDatabaseSearch();
+  renderCatalogue();
+  persist();
+}
+
+function databaseFilters() {
+  const f=filters(), pr=state.profile, recommended=state.programmeView==="recommended";
+  const destinations=recommended && !pr.countryAny ? pr.countries || [] : [];
+  const subjects=recommended && Object.hasOwn(tracks,pr.track) ? [pr.track,...(relatedTracks[pr.track]||[])] : [];
+  if ((f.country!=="all" && destinations.length && !destinations.includes(f.country)) ||
+      (f.track!=="all" && subjects.length && !subjects.includes(f.track))) return null;
+  const budget=recommended && !state.showOverBudget ? pr.budget : "any";
+  return {q:f.query.trim(),countries:f.country==="all" ? destinations : [f.country],tracks:f.track==="all" ? subjects : [f.track],
+    maxTuition:budget==="free" ? 0 : budget==="any" ? undefined : budget,feeUnknown:1,notOrigin:"curated",limit:24};
+}
+
+async function loadDatabaseProgrammes(params, offset, queryId) {
+  if (!params || queryId!==databaseQueryId) return;
+  databaseLoading=true;
+  $("choice-status").textContent="Searching for additional programmes…";
+  renderCatalogue();
+  try {
+    const {items,total}=await server.searchProgrammes({...params,offset});
+    if (queryId!==databaseQueryId) return;
+    databaseRows=offset ? databaseRows.concat(items) : items;
+    databaseTotal=total;
+    $("choice-status").textContent="";
+  } catch {
+    if (queryId!==databaseQueryId) return;
+    $("choice-status").textContent="Additional programmes are unavailable right now. The saved catalogue is still searchable.";
+  } finally {
+    if (queryId===databaseQueryId) { databaseLoading=false; if (state.active==="catalogue") renderCatalogue(); }
+  }
+}
+
+function scheduleDatabaseSearch() {
+  clearTimeout(databaseTimer);
+  const queryId=++databaseQueryId;
+  databaseRows=[]; databaseTotal=0; databaseLoading=false;
+  $("choice-status").textContent="";
+  const params=state.programmeView==="shortlist" || !server.online() ? null : databaseFilters();
+  if (params) databaseTimer=setTimeout(()=>loadDatabaseProgrammes(params,0,queryId),250);
 }
 
 function renderFundingPanel() {
   renderFunding($("funding"),{profile:state.profile,sample:coachSample,year:state.profile.year||"2027",onAdded:p=>{
-    if (!state.shortlist.includes(p.id) && !canShortlist(state.shortlist.length)) { showPlans("Saved to the catalogue. The Free plan covers "+FREE_PROGRAMMES+" programmes on your shortlist — upgrade to add more."); renderMatch(); return; }
-    if (!state.shortlist.includes(p.id)) state.shortlist=[...state.shortlist,p.id];
-    server.shareProgramme(p);
-    $("count-nav").textContent=programmes.length; persist(); renderMatch(); syncPhase(); }});
-  autoSearch($("funding"));
-}
-function renderMatch() {
-  const all = state.matchResults;
-  const overList = all.filter(({p})=>overBudget(p.id,state.profile)===true);
-  const risky = ({p})=>fieldFit(p.track,state.profile.background)==="hard" ? 1 : 0;
-  const pool = (state.showOverBudget ? all : all.filter(({p})=>overBudget(p.id,state.profile)!==true)).slice().sort((x,y)=>risky(x)-risky(y));
-  const total = pool.length;
-  const visible = state.showAllMatches ? pool : pool.slice(0,initialMatchCount);
-  const pr = state.profile;
-  const unchecked = pool.filter(({p})=>!tuitionOf(p.id)).length;
-  $("match-extra").innerHTML =
-    (!pr.grades && !pr.gpa && pr.rankMax==="any" && pr.budget==="any" ? '<p class="hint">Add your grades, the level you’re aiming for and a budget to sharpen the list. <button type="button" class="text-link" data-edit-level>Set level and budget</button></p>' :
-      '<p class="hint">Level: '+safe(pr.rankMax==="any"?"any":"top "+pr.rankMax+" in "+(pr.rankSource==="ft"?rankingSources.ft.short:pr.rankSource==="either"?"QS 2027 or FT MiF 2026":rankingSources.qs.short))+
-      (pr.budget==="free"?' · free or fully funded only':pr.budget!=="any"?' · budget up to €'+Number(pr.budget).toLocaleString("en-GB")+' a year':'')+' <button type="button" class="text-link" data-edit-level>Change</button></p>')+
-    (pr.budget==="free" ? '<p class="hint"><strong>Free only:</strong> most programmes below charge tuition unless you win a scholarship. Use “Search with AI” above for tuition-free and fully funded programmes, and check fees here to hide paid ones.</p>' : '')+
-    (pr.budget!=="any" && unchecked && coachSample ? '<p class="hint">'+unchecked+' programme'+(unchecked>1?'s':'')+' without a checked fee. <button type="button" class="secondary" id="check-all-tuition">Check tuition for these with AI</button></p>':'')+
-    (overList.length?'<p class="hint">'+overList.length+' over your budget '+(state.showOverBudget?'shown':'hidden')+'. <button type="button" class="text-link" id="toggle-over">'+(state.showOverBudget?'Hide them':'Show them')+'</button></p>':'')+
-    (state.matchState && total<6?'<p class="hint">Only '+total+' in the catalogue for these choices. Widen the level or countries, or <button type="button" class="text-link" id="go-lookup">search 10,000+ universities</button>.</p>':'');
-  $("match-info").hidden = state.matchState === "";
-  const tags = state.matchTags.map(t=>t.split(", ").length>4?(regions.europe.codes.every(c=>(state.profile.countries||[]).includes(c))?"Europe":t.split(", ").length+" countries"):t);
-  $("match-count").textContent = total ? visible.length+" of "+total+" matches"+(tags.length?" · "+tags.join(" · "):"") :
-    state.matchState ? "0 matches" : "";
-  const toggle = $("expand-matches");
-  toggle.hidden = total<=initialMatchCount;
-  toggle.textContent = state.showAllMatches ? "Show top "+initialMatchCount : "Show all "+total+" matches";
-  toggle.setAttribute("aria-expanded",String(state.showAllMatches));
-  const cards = $("match-cards");
-  cards.innerHTML=visible.length?visible.map(({p,reason})=>overview(p,reason)).join(""):
-    state.matchState==="destination-gap"?'<div class="empty"><h2>This destination isn’t in the catalogue yet</h2><p>Choose another destination or browse the catalogue for available countries.</p></div>':
-    state.matchState==="coverage-gap"?'<div class="empty"><h2>No programmes found for this subject</h2><p>Try another subject or browse the catalogue to see what it covers.</p></div>':
-    state.matchState?'<div class="empty"><h2>No programmes match these constraints</h2><p>Try removing a country, test or intake restriction.</p></div>':"";
-  $("match-dock").hidden = !visible.length;
-  $("match-selection").textContent = state.shortlist.length+" shortlisted";
-  $("match-to-plan").disabled = state.shortlist.length===0;
-}
-
-async function doMatch(event) {
-  event.preventDefault();
-  const query = new FormData(event.target).get("query")?.trim();
-  if (!query || query.length<2) return;
-  const status = $("match-status");
-  if (busy) { status.textContent="Another AI request is still running.";return; }
-  const matchVersion = ++state.matchVersion;
-  const {request,providers,subjectAvailable}=queryCandidates(query,state.profile);
-  state.matchState=request.unavailableDestination?"destination-gap":subjectAvailable?"has-results":"coverage-gap";
-  state.matchResults=providers;state.showAllMatches=false;
-  state.matchTags=request.tags;renderMatch();
-  status.textContent="";
-  if (!providers.length) return;
-  status.textContent="";
+    if (addToShortlistRec(p)) { server.shareProgramme(p); return true; }
+    return state.shortlist.includes(p.id);
+  }});
 }
 
 function timing(p, current, now) {
@@ -711,25 +719,6 @@ async function withModel(button,status,work) {
   }
 }
 
-function readIds(output, candidates) {
-  const positions = candidates.map(({p})=>[p.id,output.toLowerCase().search(new RegExp("(^|[^a-z0-9-])"+p.id+"(?![a-z0-9-])","i"))]);
-  return positions.filter(([,i])=>i>=0).sort((a,b)=>a[1]-b[1]).map(([id])=>id).slice(0,6);
-}
-
-async function useAIForRanking(button) {
-  const status = $("rank-status");
-  const candidates = rank(state.profile).slice(0,12);
-  await withModel(button,status,async update=>{
-    const options = candidates.map(({p})=>[p.id,p.school,tracks[p.track],p.country,p.cycle].join(" | ")).join("\n");
-    const prompt = "Rank up to six listed university IDs by study fit, never by probability of admission. Return only IDs as comma-separated text. Use only these IDs.\nProfile: "+JSON.stringify(state.profile)+"\n"+options;
-    const reply = await runModel(prompt,update);
-    state.aiOrder = readIds(reply.text,candidates);
-    if (!state.aiOrder.length) throw new Error("AI did not return catalogue IDs. Questionnaire order remains available.");
-    if (state.active==="catalogue") renderCatalogue();
-    update("Ranking refined by "+reply.engine+". This is a study-fit suggestion.");
-  });
-}
-
 async function useAIForPlan(button) {
   const status = $("ai-plan-status");
   const target = $("ai-plan-output");
@@ -794,43 +783,50 @@ profileForm.addEventListener("submit",event=>{
   event.preventDefault();
   saveProfile(profileValues());
   state.profileComplete=true;
-  returnToMatch=false;
-  persist();
-  show("match");
+  setProgrammeView("recommended",true);
+  show("catalogue");
 });
-$("nav-collapse").addEventListener("click",()=>{ state.phase="apply"; syncPhase(); persist(); $("nav-shortlist").focus(); });
-$("nav-shortlist").addEventListener("click",()=>{ state.phase="choose"; show("catalogue"); $("selected-only").checked=true; renderCatalogue(); });
-
 $("example").addEventListener("click",()=>{
   saveProfile({...defaultProfile,track:"quant",countries:["UK","IE","SG"],country:"both",background:"quant",gpa:"4.6",gpaScale:"5",
     test:"maybe",english:"valid",ieltsScore:"6.5",goal:""});
   state.profileComplete=true;
   syncProfile();
-  show("match");
+  setProgrammeView("recommended",true);
+  show("catalogue");
 });
-$("sample-match").addEventListener("click",()=>{
-  matchForm.elements.query.value="Product and engineering management in the US only for 2027, with no mandatory GRE.";
-  matchForm.elements.query.focus();
-});
-matchForm.addEventListener("submit",doMatch);
 $("expand-matches").addEventListener("click",()=>{
-  state.showAllMatches=!state.showAllMatches;
-  renderMatch();
+  state.visibleProgrammes+=PAGE_SIZE;
+  if (databaseTotal>databaseRows.length && !databaseLoading) loadDatabaseProgrammes(databaseFilters(),databaseRows.length,databaseQueryId);
+  else renderCatalogue();
 });
-
-for (const id of ["search","country","track","selected-only"]) $(id).addEventListener("input",renderCatalogue);
+for (const id of ["search","country","track"]) $(id).addEventListener("input",()=>{
+  state.visibleProgrammes=PAGE_SIZE;
+  scheduleDatabaseSearch();
+  renderCatalogue();
+});
 document.addEventListener("click",async event=>{
   const button = event.target.closest("button");
   if (!button) return;
   if (button.dataset.stage) show(button.dataset.stage);
+  if (button.dataset.programmeView) {
+    const view=button.dataset.programmeView;
+    setProgrammeView(view, view==="shortlist" || state.programmeView==="shortlist");
+    document.querySelector('.choice-views [data-programme-view="'+state.programmeView+'"]').focus({preventScroll:true});
+    return;
+  }
   const id = button.dataset.toggle;
+  if (id && !index.has(id)) {
+    const record=databaseRows.find(p=>p.id===id);
+    if (record && canShortlist(state.shortlist.length)) { addRecord(record); refreshRecommendations(); }
+    else if (record) { showPlans("The Free plan covers "+FREE_PROGRAMMES+" programmes on your shortlist."); return; }
+  }
   if (id && index.has(id)) {
     const added = !state.shortlist.includes(id);
     if (added && !canShortlist(state.shortlist.length)) { showPlans("The Free plan covers "+FREE_PROGRAMMES+" programmes with a full plan. Most applicants apply to 4–6 — upgrade to add more."); return; }
     state.shortlist = added?[...state.shortlist,id]:state.shortlist.filter(value=>value!==id);
     if (added) state.planProgramme=id;
     syncPlanUI();
-    if (state.active==="match") renderMatch(); else renderCatalogue();
+    renderCatalogue();
     persist();
     $(state.active).querySelector('[data-toggle="'+id+'"]')?.focus({preventScroll:true});
   }
@@ -838,25 +834,23 @@ document.addEventListener("click",async event=>{
   if ("editLevel" in button.dataset) {
     show("profile"); blockOpen.add(3); renderBlocks(); $("pb-level").scrollIntoView({block:"start"}); return;
   }
-  if (button.id==="toggle-over") { state.showOverBudget=!state.showOverBudget; renderMatch(); return; }
+  if (button.id==="toggle-over") { state.showOverBudget=!state.showOverBudget; scheduleDatabaseSearch(); renderCatalogue(); return; }
   if (button.id==="go-lookup") { show("catalogue"); const d=document.querySelector("#lookup details"); if (d) { d.open=true; d.scrollIntoView({block:"start"}); document.getElementById("lk-uni")?.focus(); } return; }
   if (button.dataset.tuition && coachSample) {
-    const p=index.get(button.dataset.tuition); button.disabled=true; button.textContent="Checking…";
+    const p=index.get(button.dataset.tuition)||databaseRows.find(row=>row.id===button.dataset.tuition); if (!p) return; button.disabled=true; button.textContent="Checking…";
     try { await checkTuition(coachSample,p); } catch { button.textContent="Could not check — try again"; button.disabled=false; return; }
-    if (state.active==="match") renderMatch(); else renderCatalogue(); return;
+    renderCatalogue(); return;
   }
   if (button.id==="check-all-tuition" && coachSample) {
     const todo=state.matchResults.filter(({p})=>!tuitionOf(p.id)).slice(0,12);
     button.disabled=true;
     let n=0;
     for (const {p} of todo) { button.textContent="Checking "+(++n)+" of "+todo.length+"…"; try { await checkTuition(coachSample,p); } catch {} }
-    renderMatch(); return;
+    renderCatalogue(); return;
   }
   if ("clearFilters" in button.dataset) {
-    $("search").value="";$("country").value="all";$("track").value="all";$("selected-only").checked=false;
-    renderCatalogue();$("search").focus();
+    setProgrammeView(state.programmeView,true); $("search").focus();
   }
-  if (button.id==="ai-rank") await useAIForRanking(button);
   if (button.id==="ai-strategy") await useAIForPlan(button);
   if (button.id==="export-cal") saveFile("ApplyPath-application-calendar.ics",calendarFile(plannedTimeline(state.shortlist)),"text/calendar;charset=utf-8");
   if (button.id==="open-fee-budget") {
@@ -866,8 +860,7 @@ document.addEventListener("click",async event=>{
     budget.scrollIntoView({block:"start"});
   }
   if (button.id==="manage-shortlist") {
-    $("search").value="";$("country").value="all";$("track").value="all";$("selected-only").checked=true;
-    show("catalogue");
+    setProgrammeView("shortlist",true); show("catalogue");
   }
   if (button.id==="plan-drafts") {
     if (state.planProgramme!=="all") state.lastDraftProgramme=state.planProgramme;
@@ -1132,20 +1125,15 @@ $("draft-body").addEventListener("submit",async event=>{
   });
 });
 
-$("count-nav").textContent=programmes.length;
-mountLookup($("lookup"),{year:state.profile.year||"2027",onAdded:p=>{
-  if (!state.shortlist.includes(p.id) && !canShortlist(state.shortlist.length)) { showPlans("Saved to the catalogue. The Free plan covers "+FREE_PROGRAMMES+" programmes on your shortlist — upgrade to add more."); $("count-nav").textContent=programmes.length; renderCatalogue(); return; }
-  if (!state.shortlist.includes(p.id)) state.shortlist=[...state.shortlist,p.id];
-  server.shareProgramme(p);
-  $("count-nav").textContent=programmes.length;
-  persist(); renderCatalogue();
+mountLookup($("lookup"),{getYear:()=>state.profile.year||"2027",onAdded:p=>{
+  if (addToShortlistRec(p)) server.shareProgramme(p);
 }});
 function addToShortlistRec(p) {
   if (state.shortlist.includes(p.id)) return false;
-  if (!canShortlist(state.shortlist.length)) { showPlans("The Free plan covers "+FREE_PROGRAMMES+" programmes with a full plan. Most applicants apply to 4–6 — upgrade to add more."); return false; }
+  if (!canShortlist(state.shortlist.length)) { showPlans("The Free plan covers "+FREE_PROGRAMMES+" programmes with a full plan. Most applicants apply to 4–6. Upgrade to add more."); return false; }
   state.shortlist=[...state.shortlist,p.id]; state.planProgramme=p.id;
-  $("count-nav").textContent=programmes.length; persist(); syncPlanUI(); syncPhase();
-  if (state.active==="match") renderMatch(); else if (state.active==="catalogue") renderCatalogue();
+  refreshRecommendations(); persist(); syncNavigation();
+  if (state.active==="catalogue") renderCatalogue();
   return true;
 }
 let resumePlans=false; // the user came to the account from "Get Plus": bring the plans back once the email is confirmed
@@ -1198,9 +1186,7 @@ server.detect().then(info=>{
   server.onSyncStatus(s=>{ const n=document.getElementById("sync-note"); if (n) n.textContent = s==="saving"?"Saving to your account…":s==="saved"?"All changes saved to your account.":"Could not save — check your connection."; });
   if (info.user) { server.startSync(); const a=account(); if (a.email!==info.user.email) saveAccount(info.user.name,info.user.email); }
   syncAccountButton();
-  const opts={getProfile:()=>state.profile,getShortlist:()=>state.shortlist,addToShortlist:addToShortlistRec};
-  mountProgrammeDb($("db-matches"),{...opts,mode:"match"});
-  mountProgrammeDb($("db-catalogue"),{...opts,mode:"all"});
+  if (state.active==="catalogue") scheduleDatabaseSearch();
 });
 mountAccount($("account"),what=>{ if (what==="plans") { toggleAccount(false); showPlans(""); return; } syncAccountButton(); if (state.active==="inbox") show("inbox",false); });
 syncAccountButton();
@@ -1209,9 +1195,12 @@ getDictation().then(d=>{ if (d && coachSample && state.active==="drafts") render
 getSample().then(sample=>{
   coachSample=sample;
   if (sample && state.active==="drafts") renderDrafts();
-  if (sample && ["inbox","match","catalogue"].includes(state.active)) show(state.active,false);
+  if (sample && state.active==="catalogue") { renderFundingPanel(); renderCatalogue(); }
+  if (sample && state.active==="inbox") show("inbox",false);
 });
 const linkStage=location.hash.slice(1);
+const knownStage=stage=>stage==="match" || sections.includes(stage);
+refreshRecommendations();
 syncProfile();
-show(sections.includes(linkStage)?linkStage:sections.includes(saved.stage)?saved.stage:"profile",false);
+show(knownStage(linkStage)?linkStage:knownStage(saved.stage)?saved.stage:"profile",false);
 window.addEventListener("hashchange",()=>show(location.hash.slice(1)));

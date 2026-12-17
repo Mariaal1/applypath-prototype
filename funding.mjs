@@ -1,7 +1,7 @@
 // Funding options and a free-form "find me an opportunity" search with AI.
 // Scholarship facts checked on 17 December 2026 on the official pages linked below; rules change every cycle.
 import {countries, tracks, regions} from "./catalogue.mjs?v=p16";
-import {addFound} from "./lookup.mjs?v=p16";
+import {addFound} from "./lookup.mjs?v=p23";
 import {backgroundLabels, fieldFit, bridges} from "./readiness.mjs?v=p16";
 const CACHE = "applypath.finder.v1";
 const readCache = () => { try { return JSON.parse(localStorage.getItem(CACHE) || "{}") || {}; } catch { return {}; } };
@@ -75,8 +75,8 @@ export function renderFunding(root, {profile, sample, year, onAdded}) {
     '<p>' + esc(s.covers) + '</p><p class="hint"><strong>' + (s.eligible ? "For you: " : "Not open to you now: ") + '</strong>' + esc(s.russia) + ' ' + esc(s.when) + '</p>' +
     '<a href="' + s.url + '" target="_blank" rel="noopener noreferrer">Official page</a></article>').join("");
   const q0 = defaultQuery(profile);
-  root.innerHTML = '<section class="surface finder-box" aria-labelledby="finder-h"><h2 id="finder-h">Search every university, not only the catalogue</h2>' +
-    '<p class="hint">The catalogue above has 70 hand-checked programmes. AI searches official university and scholarship sites worldwide for more that fit your profile — your subject, background, budget and countries. Edit the request to ask for anything.</p>' +
+  root.innerHTML = '<section class="surface finder-box" aria-labelledby="finder-h"><h2 id="finder-h">Find more programmes with AI</h2>' +
+    '<p class="hint">Find additional programmes using your subject, budget and countries. Check the linked university page before relying on an AI result.</p>' +
     '<div class="finder"><textarea id="fund-q" rows="3" maxlength="600" aria-label="Your request">' + esc(q0) + '</textarea>' +
     '<div class="actions"><button type="button" class="primary" id="fund-go"' + (sample ? "" : " disabled") + '>Search with AI</button>' +
     (sample ? '' : '<span class="hint">Search works when the page is opened on claude.ai, or on the website once an API key is added.</span>') + '</div>' +
@@ -123,15 +123,7 @@ export function renderFunding(root, {profile, sample, year, onAdded}) {
           english: x.english_taught ? "Taught in English — check the English test minimum on the official page." : null,
           documents: null, deadlines: x.deadline ? [{date: x.deadline, label: "Application deadline"}] : [], cycle: "Check intake", source: x.source,
           note: [x.tuition && "Tuition: " + x.tuition, x.funding && "Funding: " + x.funding].filter(Boolean).join(" · ") || null}, year);
-      onAdded?.(rec);
-      b.textContent = "Added ✓"; b.disabled = true;
+      if (onAdded?.(rec)) { b.textContent = "Added ✓"; b.disabled = true; }
     }
   };
-}
-
-// Runs the search once for the current profile request if it has not been run before.
-export function autoSearch(root) {
-  const btn = root?.querySelector("#fund-go"), q = root?.querySelector("#fund-q")?.value.trim();
-  if (!btn || btn.disabled || !q || readCache()[q]) return;
-  btn.click();
 }

@@ -1,9 +1,6 @@
-// UI for the server: account sign-in/sign-up and the programme database.
+// UI for the server: account sign-in and sign-up.
 import * as server from "./server.mjs?v=p19";
-import {addRecord} from "./lookup.mjs?v=p16";
 import {saveAccount, account, providers, guessProvider} from "./inbox.mjs?v=p16";
-import {countries, tracks} from "./catalogue.mjs?v=p16";
-import {relatedTracks} from "./logic.mjs?v=p16";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
 
@@ -97,60 +94,4 @@ export function mountServerAccount(root, {onChange, onPlans, planLabel}) {
   };
   root.renderAccount = draw;
   draw();
-}
-
-// ---------- programme database ----------
-function row(p, inList) {
-  const fee = p.tuitionText || (p.tuitionEur === 0 ? "No tuition" : p.tuitionEur ? "≈ €" + Math.round(p.tuitionEur).toLocaleString("en-GB") + " a year" : "Tuition not listed");
-  return '<li class="db-row"><div><strong>' + esc(p.degree) + '</strong><span>' + esc(p.school) + ' · ' + esc(p.city && p.city !== p.countryName ? p.city + ", " : "") + esc(p.countryName || countries[p.country] || p.country) + '</span>' +
-    '<small>' + esc(tracks[p.track] || "Other subject") + ' · ' + esc(fee) + (p.duration ? ' · ' + esc(p.duration) : '') + (p.origin === "curated" ? ' · ✓ hand-checked' : p.origin === "user" ? ' · found by AI search' : '') + '</small></div>' +
-    '<div class="db-actions">' + (p.source ? '<a href="' + esc(p.source) + '" target="_blank" rel="noopener noreferrer">Page</a>' : '') +
-    '<button type="button" class="secondary" data-db-add="' + esc(p.id) + '"' + (inList ? ' disabled' : '') + '>' + (inList ? "On shortlist" : "Add to shortlist") + '</button></div></li>';
-}
-
-export function mountProgrammeDb(root, {getProfile, getShortlist, addToShortlist, mode}) {
-  if (!root) return;
-  let items = [], total = 0, offset = 0, q = "", busy = false;
-  const params = () => {
-    const pr = getProfile();
-    const p = {limit: 20, offset};
-    if (mode === "match") {
-      const t = pr.track && pr.track !== "explore" ? [pr.track, ...(relatedTracks[pr.track] || [])] : [];
-      p.tracks = t;
-      if (!pr.countryAny && (pr.countries || []).length) p.countries = pr.countries;
-      if (pr.budget === "free") p.maxTuition = 0; else if (pr.budget && pr.budget !== "any") p.maxTuition = pr.budget;
-      // Hand-checked programmes already appear in the main match list above; fees not yet known are shown and labelled.
-      p.notOrigin = "curated"; p.feeUnknown = 1;
-    }
-    if (q) p.q = q;
-    return p;
-  };
-  const draw = () => {
-    const sl = getShortlist();
-    if (mode === "match" && !busy && !q && !total) { root.innerHTML = ""; return; }
-    root.innerHTML = '<section class="surface db-box"><h2>' + (mode === "match" ? "More programmes from the ApplyPath database" : "Search the whole database") + '</h2>' +
-      '<p class="hint">' + (mode === "match" ? "Programmes in your subject and countries" + (getProfile().budget && getProfile().budget !== "any" ? " within your budget or with a fee not yet listed" : "") + ", beyond the hand-checked list above. They come from an open dataset and from other users’ AI searches — always confirm details on the official page." : "Every programme stored on the server: hand-checked, open dataset and AI-found.") + '</p>' +
-      '<form class="db-search" role="search"><input type="search" name="q" value="' + esc(q) + '" placeholder="Search by programme, university or subject" aria-label="Search programmes"><button type="submit" class="secondary">Search</button></form>' +
-      '<p class="hint db-count" aria-live="polite">' + (busy ? "Loading…" : total + " programme" + (total === 1 ? "" : "s")) + '</p>' +
-      '<ul class="db-list">' + items.map(p => row(p, sl.includes(p.id))).join("") + '</ul>' +
-      (items.length < total ? '<button type="button" class="secondary" id="db-more"' + (busy ? " disabled" : "") + '>Show more</button>' : '') + '</section>';
-  };
-  const load = async (append) => {
-    busy = true; draw();
-    try { const r = await server.searchProgrammes(params()); total = r.total; items = append ? items.concat(r.items) : r.items; }
-    catch { total = 0; items = []; }
-    busy = false; draw();
-  };
-  root.onsubmit = e => { e.preventDefault(); q = String(new FormData(e.target).get("q") || "").trim(); offset = 0; load(false); };
-  root.onclick = e => {
-    const b = e.target.closest("button"); if (!b) return;
-    if (b.id === "db-more") { offset = items.length; load(true); }
-    if (b.dataset.dbAdd) {
-      const p = items.find(x => x.id === b.dataset.dbAdd); if (!p) return;
-      const rec = addRecord({...p, gre: p.gre, academics: p.academics, english: p.english, documents: p.documents, dates: p.dates || [], cycle: p.cycle || "Check intake", scheduleSource: p.source});
-      if (addToShortlist(rec)) draw();
-    }
-  };
-  root.refresh = () => { offset = 0; load(false); };
-  load(false);
 }
