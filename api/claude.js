@@ -73,8 +73,8 @@ async function geminiCall(model, prompt, tier, webSearch, withThinking, share = 
   if (withThinking) generationConfig.thinkingConfig = {thinkingLevel: tier === "complex" ? "medium" : "low"};
   const payload = {contents: [{role: "user", parts: [{text: prompt}]}], generationConfig};
   if (webSearch) payload.tools = [{google_search: {}}];
-  // Each attempt has its own time limit so a hanging model leaves time for the fallback within the function's 60 s.
-  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), (tier === "complex" ? 34000 : 20000) * share);
+  // Each attempt has its own time limit so a hanging model leaves time for the fallback within the function's limit (180 s in vercel.json).
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), (tier === "complex" ? 100000 : 30000) * share);
   try {
     const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
       method: "POST", signal: ctl.signal,
