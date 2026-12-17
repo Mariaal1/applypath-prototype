@@ -3,7 +3,7 @@ import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,avai
 import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=p16";
 import {feeScenario,feeMoney} from "./fees.mjs?v=p16";
 import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=p16";
-import {getSample,getDictation,mountCoach,savedDraft} from "./coach.mjs?v=p21";
+import {getSample,getDictation,mountCoach,savedDraft} from "./coach.mjs?v=p22";
 import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=p16";
 import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=p16";
 import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=p16";
@@ -653,7 +653,7 @@ function syncDraftForm(focusInterview=false) {
     $("interview-title").textContent="Interview with the AI coach";
     document.querySelector("#drafts .intro p").textContent="Tell the AI coach about yourself by voice or text. It asks follow-up questions, writes a draft from your answers only, and can review the draft on request.";
     const opt=name=>[...profileForm.elements[name].options].find(o=>o.value===state.profile[name])?.textContent??"";
-    mountCoach($("coach-body"),coachSample,{programme,profile:state.profile,kind,notesOnly:Boolean(policy),
+    mountCoach($("coach-body"),coachSample,{programme,profile:state.profile,kind,notesOnly:Boolean(policy),year:state.profile.year,
       topics:(curriculum[programme.id]?.topics??[]).map(t=>t.title),
       labels:{track:tracks[state.profile.track]??"",background:opt("background"),test:opt("test"),english:opt("english"),
         programmeTrack:tracks[programme.track||state.profile.track]??"",
