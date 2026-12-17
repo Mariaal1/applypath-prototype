@@ -1,0 +1,26 @@
+# ApplyPath — graduate admissions planner (prototype)
+
+ApplyPath helps applicants from Russia choose master's programmes abroad and plan their applications.
+
+**Flow:** profile → matched programmes (with gaps, ranking, rough chances, tuition) → application strategy and dated checklist → statement / motivation letter → document folders per university.
+
+## Run locally
+The app is plain ES modules, so it needs a local web server (opening `index.html` as a file will not load the modules):
+
+```bash
+python3 -m http.server 8000
+# open http://localhost:8000
+```
+
+## What works where
+| Feature | GitHub Pages / local | Claude artifact |
+| --- | --- | --- |
+| Profile, matching, catalogue (70 programmes), rankings, strategy, calendar export, fee budget, document folders | ✓ | ✓ |
+| Letter interview and drafting with Claude, voice input, university lookup with web search, tuition check | — | ✓ |
+
+## Data
+- Programme requirements and deadlines: official university pages, checked December 2026.
+- Rankings: QS World University Rankings 2027; FT Masters in Finance 2026.
+- World university list: [Hipo university-domains-list](https://github.com/Hipo/university-domains-list) (MIT licence).
+
+Requirements change by intake: always confirm on the official page before applying.
