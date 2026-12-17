@@ -120,11 +120,9 @@ export function chance(p, profile, extra = {}) {
   else if (profile.test === "valid") m *= 1.05;
   else if (gre === "optional" || gre === "unknown") lifts.push("a strong GRE/GMAT (325+ / 680+)");
   if (extra.ieltsGap) { m *= 0.6; lifts.push("an IELTS score that meets the minimum"); }
-  if (["quant", "data"].includes(p.track)) {
-    if (["quant", "engineering"].includes(profile.background)) m *= 1.15;
-    else if (profile.background === "other") { m *= 0.6; lifts.push("maths and programming courses on your transcript"); }
-  }
-  if (["finance", "econ"].includes(p.track) && profile.background === "econ") m *= 1.1;
+  if (extra.field === "switch") { m *= ["management", "marketing", "policy"].includes(p.track) ? 0.9 : 0.65; lifts.push("courses or certificates that cover the prerequisites"); }
+  else if (extra.field === "fits" && ["quant", "data", "computing"].includes(p.track) && ["quant", "engineering"].includes(profile.background)) m *= 1.15;
+  else if (extra.field === "fits" && ["finance", "econ"].includes(p.track) && ["econ", "quant"].includes(profile.background)) m *= 1.1;
   const work = Number(profile.workYears) || 0;
   if (work >= 1) m *= 1.1; else if (work > 0) m *= 1.05; else lifts.push("a finance or data internship");
   const point = Math.min(0.75, Math.max(0.03, baseRate(p) * m));

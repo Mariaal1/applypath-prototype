@@ -2,11 +2,12 @@ import {countries,profileCountries,programmes,tracks} from "./catalogue.mjs?v=gl
 import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,availableRounds,deadlineFor,timeline,todayLocal,draft,draftMailto,acceptRewrite,calendarFile} from "./logic.mjs?v=hw3";
 import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=sop2";
 import {feeScenario,feeMoney} from "./fees.mjs?v=nav4";
-import {readiness,greClass} from "./readiness.mjs?v=2";
+import {readiness,greClass,fieldFit,backgroundLabels,prerequisites} from "./readiness.mjs?v=2";
 import {getSample,getDictation,mountCoach} from "./coach.mjs?v=4";
 import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=1";
 import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=2";
 import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=1";
+import {renderFunding,autoSearch} from "./funding.mjs?v=1";
 import {renderExamAdvice} from "./exams.mjs?v=1";
 import {mountAccount,renderInbox,inboxCount,account} from "./inbox.mjs?v=1";
 import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=1";
@@ -66,8 +67,11 @@ for (const [id,label] of Object.entries(countries)) {
   $("profile-countries").append(choice);
 }
 function renderCountryPicker() {
-  const picked = state.profile.countries || [];
-  $("country-summary").textContent = picked.length ? picked.length+" selected" : "All destinations";
+  const any = state.profile.countryAny==="1";
+  const picked = any ? [] : (state.profile.countries || []);
+  $("country-any").checked = any;
+  for (const box of $("profile-countries").querySelectorAll("input")) box.disabled = any;
+  $("country-summary").textContent = any ? "Anywhere — cost and fit first" : picked.length ? picked.length+" selected" : "All destinations";
   $("country-chips").innerHTML = picked.map(id=>'<span class="chip">'+safe(countries[id]||id)+'<button type="button" data-unpick="'+id+'" aria-label="Remove '+safe(countries[id]||id)+'">×</button></span>').join("");
   for (const box of $("profile-countries").querySelectorAll("input")) box.checked = picked.includes(box.value);
 }
@@ -107,14 +111,16 @@ function persist() {
 function syncProfile() {
   for (const input of profileForm.elements) {
     if (input.name==="countries") input.checked=state.profile.countries.includes(input.value);
+    else if (input.name==="countryAny") input.checked=state.profile.countryAny==="1";
     else if (input.name && Object.hasOwn(state.profile,input.name)) input.value=state.profile[input.name];
   }
 }
 
 function profileValues() {
   const form = new FormData(profileForm);
-  const picked = form.getAll("countries");
-  return {...state.profile,...Object.fromEntries(form),countries:picked,
+  const any = form.get("countryAny")==="1";
+  const picked = any ? [] : form.getAll("countries");
+  return {...state.profile,...Object.fromEntries(form),countryAny:any?"1":"",countries:picked,
     country:picked.length===1 && ["UK","US"].includes(picked[0])?picked[0]:"both"};
 }
 
@@ -150,8 +156,15 @@ function examSource() {
   const top = state.matchResults.slice(0,8).map(r=>r.p);
   return [top, top.length ? "your top matches" : ""];
 }
+function renderSwitchNote() {
+  const pr=state.profile, note=$("switch-note");
+  const fit=fieldFit(pr.track,pr.background);
+  note.hidden = fit!=="switch";
+  if (fit==="switch") note.textContent="You’re changing field: "+(backgroundLabels[pr.background]||"your degree")+" → "+(tracks[pr.track]||"new subject")+
+    ". ApplyPath keeps programmes that accept other backgrounds and shows the courses to prove: "+prerequisites[pr.track]+".";
+}
 function renderProfile(focus = false) {
-  renderCountryPicker();
+  renderCountryPicker(); renderSwitchNote();
   const [list,src]=examSource(); renderExamAdvice($("exam-advice"),list,state.profile,src);
   if (focus) $("pb-study").focus();
 }
@@ -174,11 +187,7 @@ function saveProfile(nextProfile) {
   $("match-status").textContent="";
 }
 
-function toggleMatchRequest(open) {
-  matchForm.hidden=!open;
-  $("edit-request").setAttribute("aria-expanded",String(open));
-  $("edit-request").textContent=open?"Hide request":"Change what you’re looking for";
-}
+function toggleMatchRequest() { matchForm.hidden=true; }
 
 function syncInboxCount() { const n=inboxCount(state.shortlist); $("inbox-count").textContent=n?n+" new":""; }
 function syncPhase() {
@@ -208,14 +217,10 @@ function show(stage, focus = true) {
   if (stage==="catalogue") renderCatalogue();
   if (stage==="match") {
     renderMatch();
+    renderFundingPanel();
     if (!state.matchState) {
-      if (state.profileComplete && !matchForm.elements.query.value.trim()) matchForm.elements.query.value=profileRequest(state.profile);
-      if (state.profileComplete && !busy) {
-        toggleMatchRequest(false);
-        matchForm.requestSubmit();
-      } else {
-        toggleMatchRequest(true);
-      }
+      if (!matchForm.elements.query.value.trim()) matchForm.elements.query.value=profileRequest(state.profile);
+      if (!busy) matchForm.requestSubmit();
     }
   }
   if (stage==="plan") { renderPlan(); renderExamAdvice($("plan-exam-advice"),state.shortlist.map(id=>index.get(id)).filter(Boolean),state.profile,"your shortlist"); }
@@ -250,7 +255,7 @@ function overview(p, reason) {
   const documents = safe(p.documents ?? "A full document checklist has not been verified.");
   const next = deadlineFor(p,state.profile,state.deadlines[p.id],todayLocal());
   const rd = readiness(p,state.profile,true);
-  const ch = chance(p,state.profile,{greClass:greClass(p),ieltsGap:rd.gaps.some(g=>/^IELTS/.test(g.t))});
+  const ch = chance(p,state.profile,{greClass:greClass(p),ieltsGap:rd.gaps.some(g=>/^IELTS/.test(g.t)),field:fieldFit(p.track,state.profile.background)});
   const t = tuitionOf(p.id), over = overBudget(p.id,state.profile);
   const level = '<div class="level"><span class="badge">'+safe(rankLabel(p))+'</span>'+
     (ch?'<span class="chance chance-'+ch.k+'">'+safe(ch.label)+'</span>':'<span class="chance chance-none">Add your GPA to see chances</span>')+'</div>'+
@@ -281,6 +286,12 @@ function renderCatalogue() {
     '<div class="empty"><h2>No programmes match these filters</h2><p>Try a different term or show all programmes.</p><button type="button" class="secondary" data-clear-filters>Clear filters</button></div>';
 }
 
+function renderFundingPanel() {
+  renderFunding($("funding"),{profile:state.profile,sample:coachSample,year:state.profile.year||"2027",onAdded:p=>{
+    if (!state.shortlist.includes(p.id)) state.shortlist=[...state.shortlist,p.id];
+    $("count-nav").textContent=programmes.length; persist(); renderMatch(); syncPhase(); }});
+  autoSearch($("funding"));
+}
 function renderMatch() {
   const all = state.matchResults;
   const overList = all.filter(({p})=>overBudget(p.id,state.profile)===true);
@@ -290,9 +301,10 @@ function renderMatch() {
   const pr = state.profile;
   const unchecked = pool.filter(({p})=>!tuitionOf(p.id)).length;
   $("match-extra").innerHTML =
-    (!pr.grades && pr.rankMax==="any" && pr.budget==="any" ? '<p class="hint">Add your grades, the level you’re aiming for and a budget to sharpen the list. <button type="button" class="text-link" data-edit-level>Set level and budget</button></p>' :
+    (!pr.grades && !pr.gpa && pr.rankMax==="any" && pr.budget==="any" ? '<p class="hint">Add your grades, the level you’re aiming for and a budget to sharpen the list. <button type="button" class="text-link" data-edit-level>Set level and budget</button></p>' :
       '<p class="hint">Level: '+safe(pr.rankMax==="any"?"any":"top "+pr.rankMax+" in "+(pr.rankSource==="ft"?rankingSources.ft.short:pr.rankSource==="either"?"QS 2027 or FT MiF 2026":rankingSources.qs.short))+
-      (pr.budget!=="any"?' · budget up to €'+Number(pr.budget).toLocaleString("en-GB")+' a year':'')+' <button type="button" class="text-link" data-edit-level>Change</button></p>')+
+      (pr.budget==="free"?' · free or fully funded only':pr.budget!=="any"?' · budget up to €'+Number(pr.budget).toLocaleString("en-GB")+' a year':'')+' <button type="button" class="text-link" data-edit-level>Change</button></p>')+
+    (pr.budget==="free" ? '<p class="hint"><strong>Free only:</strong> most programmes below charge tuition unless you win a scholarship. Use “Find opportunities” above for tuition-free and fully funded programmes, and check fees here to hide paid ones.</p>' : '')+
     (pr.budget!=="any" && unchecked && coachSample ? '<p class="hint">'+unchecked+' programme'+(unchecked>1?'s':'')+' without a checked fee. <button type="button" class="secondary" id="check-all-tuition">Check tuition for these with Claude</button></p>':'')+
     (overList.length?'<p class="hint">'+overList.length+' over your budget '+(state.showOverBudget?'shown':'hidden')+'. <button type="button" class="text-link" id="toggle-over">'+(state.showOverBudget?'Hide them':'Show them')+'</button></p>':'')+
     (state.matchState && total<6?'<p class="hint">Only '+total+' in the catalogue for these choices. Widen the level or countries, or <button type="button" class="text-link" id="go-lookup">search 10,000+ universities</button>.</p>':'');
@@ -326,18 +338,7 @@ async function doMatch(event) {
   state.matchTags=request.tags;renderMatch();
   status.textContent="";
   if (!providers.length) return;
-  status.textContent="Initial matches from catalogue rules. Starting the local model…";
-  await withModel(event.submitter||matchForm.querySelector('button[type=submit]'),status,async update=>{
-    const documents=providers.map(({p})=>({id:p.id,summary:[p.school,p.degree,p.city,countries[p.country],tracks[p.track],p.academics,p.gre].filter(Boolean).join(". ")}));
-    const context = [request.expanded,state.profile.goal?.trim()].filter(Boolean).join(". ");
-    const response=await matchLocally(context,documents,update);
-    if (state.matchVersion!==matchVersion) return;
-    const scores=new Map(response.text);
-    state.matchResults=providers.map(item=>({...item,score:item.score*.12+(scores.get(item.p.id)??-.5)}))
-      .sort((a,b)=>b.score-a.score);
-    if (state.active==="match") renderMatch();
-    update("AI matches ranked with "+response.engine+". A match indicates relevance to your request.");
-  });
+  status.textContent="";
 }
 
 function timing(p, current, now) {
@@ -718,7 +719,7 @@ let saveTimer=null;
 profileForm.addEventListener("input",event=>{
   if (event.target.id==="country-search") return;
   clearTimeout(saveTimer);
-  saveTimer=setTimeout(()=>{ saveProfile(profileValues()); persist(); renderCountryPicker(); { const [l,s]=examSource(); renderExamAdvice($("exam-advice"),l,state.profile,s); }
+  saveTimer=setTimeout(()=>{ saveProfile(profileValues()); persist(); renderCountryPicker(); renderSwitchNote(); { const [l,s]=examSource(); renderExamAdvice($("exam-advice"),l,state.profile,s); }
     $("profile-storage-note").textContent="Saved in this browser · "+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); },250);
 });
 profileForm.addEventListener("submit",event=>{
@@ -730,11 +731,7 @@ profileForm.addEventListener("submit",event=>{
   show("match");
 });
 $("nav-shortlist").addEventListener("click",()=>{ state.phase="choose"; show("catalogue"); $("selected-only").checked=true; renderCatalogue(); });
-$("edit-request").addEventListener("click",()=>{
-  const open = matchForm.hidden;
-  toggleMatchRequest(open);
-  if (open) matchForm.elements.query.focus();
-});
+
 $("example").addEventListener("click",()=>{
   saveProfile({...defaultProfile,track:"quant",countries:["UK","IE","SG"],country:"both",background:"quant",gpa:"4.6",gpaScale:"5",
     test:"maybe",english:"valid",ieltsScore:"6.5",goal:""});

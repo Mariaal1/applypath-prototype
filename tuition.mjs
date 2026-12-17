@@ -11,7 +11,8 @@ export const budgets = {"10000": "Up to €10,000 a year", "20000": "Up to €20
 
 // true = over budget, false = fits, null = unknown
 export function overBudget(id, profile) {
-  const limit = Number(profile.budget);
+  const limit = profile.budget === "free" ? 0 : Number(profile.budget);
+  if (profile.budget === "free") { const x = cache[id]; return x && Number.isFinite(x.eurPerYear) ? x.eurPerYear > 0 : null; }
   const t = cache[id];
   if (!limit || !t || !Number.isFinite(t.eurPerYear)) return null;
   return t.eurPerYear > limit;

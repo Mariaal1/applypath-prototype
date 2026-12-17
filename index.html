@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f4f6f1">
   <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
   <title>ApplyPath · Graduate admissions planner</title>
-  <link rel="stylesheet" href="./style.css?v=acc7">
+  <link rel="stylesheet" href="./style.css?v=find9">
   <script src="./claude-shim.js"></script>
-  <script type="module" src="./app.mjs?v=acc7"></script>
+  <script type="module" src="./app.mjs?v=find9"></script>
 </head>
 <body>
   <header class="mast">
@@ -48,7 +48,7 @@
         <form id="profile-form" class="surface profile-one">
           <p class="hint profile-save-note" id="profile-storage-note" role="status">Everything you enter is saved in this browser as you type. Fill what you know now and come back later.</p>
           <section class="profile-block" aria-labelledby="pb-study">
-            <h2 id="pb-study" tabindex="-1">1. What and where you want to study</h2>
+            <h2 id="pb-study" tabindex="-1">1. What you want — subject and countries</h2>
             <div class="row">
               <label>Subject focus<select name="track"><option value="explore">I’m still exploring</option></select></label>
               <label>Entry year<select name="year"><option value="2027">2027</option><option value="2028">2028</option></select></label>
@@ -61,6 +61,7 @@
               <div class="multi" id="country-multi">
                 <button type="button" class="multi-toggle" id="country-toggle" aria-haspopup="true" aria-expanded="false" aria-labelledby="countries-label country-toggle"><span id="country-summary">All destinations</span><span aria-hidden="true">▾</span></button>
                 <div class="multi-panel" id="country-panel" hidden>
+                  <label class="any-country"><input type="checkbox" name="countryAny" value="1" id="country-any"> <span><strong>Anywhere</strong> — location doesn’t matter, cost and fit do</span></label>
                   <input type="search" id="country-search" placeholder="Search countries" aria-label="Search countries">
                   <div id="profile-countries" class="multi-list" role="group" aria-labelledby="countries-label"></div>
                   <div class="multi-foot"><button type="button" class="text-link" id="country-clear">Clear</button><button type="button" class="secondary" id="country-done">Done</button></div>
@@ -70,9 +71,11 @@
             </div>
           </section>
           <section class="profile-block" aria-labelledby="pb-grades">
-            <h2 id="pb-grades">2. Your degree and grades</h2>
+            <h2 id="pb-grades">2. Your background — what you already have</h2>
+            <p class="hint">This can differ from what you want to study. Changing field is fine: ApplyPath shows which programmes accept it and what courses to show.</p>
             <div class="row">
-              <label>Academic background<select name="background"><option value="">Not specified</option><option value="quant">Mathematics, statistics or computer science</option><option value="econ">Economics or finance</option><option value="engineering">Engineering or physics</option><option value="other">Other discipline</option></select></label>
+              <label>What you studied (field)<select name="background"><option value="">Not specified</option><option value="quant">Mathematics, statistics, CS or data science</option><option value="econ">Economics or finance</option><option value="business">Business or management</option><option value="engineering">Engineering or physics</option><option value="science">Natural sciences</option><option value="social">Social sciences or humanities</option><option value="law">Law</option><option value="other">Other</option></select></label>
+              <label>Your degree title <small>optional</small><input type="text" name="degreeTitle" maxlength="120" placeholder="e.g. BSc Data Science and Business Analytics"></label>
               <label>GPA <small>average grade so far</small><input type="text" name="gpa" maxlength="8" inputmode="decimal" placeholder="e.g. 4.6 or 8.4"></label>
               <label>GPA scale<select name="gpaScale"><option value="5">out of 5 (Russian scale)</option><option value="10">out of 10 (HSE 10-point)</option><option value="4">out of 4 (US)</option><option value="100">out of 100 (%)</option></select></label>
             </div>
@@ -80,6 +83,7 @@
               <label>If you don’t know your GPA<select name="grades"><option value="">Not specified</option><option value="top">Top of the class (top 5–10%)</option><option value="strong">Strong (mostly excellent)</option><option value="good">Good (mostly good)</option><option value="average">Average or below</option></select></label>
               <label>Work or internship experience<select name="workYears"><option value="0">None yet</option><option value="0.5">Internships only</option><option value="1">About 1 year</option><option value="2">2 years or more</option></select></label>
             </div>
+            <p class="switch-note" id="switch-note" hidden></p>
           </section>
           <section class="profile-block" aria-labelledby="pb-tests">
             <h2 id="pb-tests">3. Tests</h2>
@@ -101,8 +105,11 @@
               <label>How top should it be?<select name="rankMax"><option value="any">Any level</option><option value="10">Top 10</option><option value="25">Top 25</option><option value="50">Top 50</option><option value="100">Top 100</option></select></label>
             </div>
             <div class="row">
-              <label>Tuition budget<select name="budget"><option value="any">No fixed limit</option><option value="10000">Up to €10,000 a year</option><option value="20000">Up to €20,000 a year</option><option value="35000">Up to €35,000 a year</option><option value="50000">Up to €50,000 a year</option><option value="70000">Up to €70,000 a year</option></select></label>
-              <label>Funding<select name="funding"><option value="">I can pay myself or with family help</option><option value="scholarship">I need a scholarship</option><option value="loan">I plan to take a loan</option></select></label>
+              <label>Tuition budget<select name="budget"><option value="any">No fixed limit</option><option value="free">Free only — tuition-free or full scholarship</option><option value="5000">Up to €5,000 a year</option><option value="10000">Up to €10,000 a year</option><option value="20000">Up to €20,000 a year</option><option value="35000">Up to €35,000 a year</option><option value="50000">Up to €50,000 a year</option><option value="70000">Up to €70,000 a year</option></select></label>
+              <label>How you’ll pay<select name="funding"><option value="">Myself or with family help</option><option value="partial">I need a partial scholarship</option><option value="full">Only with a full scholarship (tuition + living)</option><option value="loan">Education loan</option><option value="sponsor">Employer or sponsor</option></select></label>
+            </div>
+            <div class="row">
+              <label>Where do you live now?<select name="residence"><option value="RU">In Russia</option><option value="abroad">Outside Russia</option></select></label>
             </div>
           </section>
           <section class="profile-block" aria-labelledby="pb-goal">
@@ -120,9 +127,9 @@
           <div class="eyebrow">02 / Your matches</div>
           <h1 id="match-title" tabindex="-1">Programmes that fit what you want</h1>
           <p>Matched to what you described on the first step, with what you still need for each. Matching uses the programmes already in the catalogue.</p>
-          <button class="text-link" type="button" id="edit-request" aria-controls="match-form" aria-expanded="false">Change what you’re looking for</button>
+          <button class="text-link" type="button" data-stage="profile">Change what you’re looking for</button>
         </div>
-        <form id="match-form" class="surface" hidden>
+        <form id="match-form" class="surface" hidden aria-hidden="true">
           <label>Your request<textarea name="query" rows="3" minlength="2" maxlength="350" required placeholder="Product management in the US for 2027, with hands-on projects"></textarea></label>
           <div class="actions">
             <button class="primary" type="submit">Find matches with AI</button>
@@ -136,6 +143,7 @@
           <button type="button" id="expand-matches" class="secondary" aria-controls="match-cards" aria-expanded="false" hidden></button>
         </div>
         <div id="match-extra" class="match-extra"></div>
+        <div id="funding"></div>
         <div id="match-cards" class="cards"></div>
         <div id="match-dock" class="dock" hidden><span id="match-selection"></span><button type="button" data-stage="plan" id="match-to-plan" class="primary">Build my plan</button></div>
       </section>

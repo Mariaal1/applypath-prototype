@@ -68,6 +68,17 @@ function toRecord(uni, typed, v, year) {
   });
 }
 
+// Adds a programme found elsewhere (e.g. the funding finder). Returns the catalogue record.
+export function addFound({university, country_code, country, web}, v, year) {
+  let cc = String(country_code || "").toUpperCase().slice(0, 2);
+  if (cc === "GB") cc = "UK";
+  if (!/^[A-Z]{2}$/.test(cc)) cc = "XX";
+  const rec = toRecord({name: String(university || "University").slice(0, 120), cc, country: String(country || cc), web: safeUrl(web)}, v.degree || "Master's", v, year);
+  if (!custom.some(r => r.id === rec.id)) { custom.push(rec); persist(); }
+  addToCatalogue(rec);
+  return rec;
+}
+
 // Renders the "find any programme" panel into root. onAdded(record) is called after the user adds it.
 export function mountLookup(root, {year, onAdded}) {
   let picked = null, preview = null, busy = false;

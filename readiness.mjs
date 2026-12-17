@@ -2,6 +2,19 @@
 // It is NOT an admission probability: there is no admissions-outcome data behind it.
 const optional = /optional|no longer required|(?<!normally )not required/i;
 const alternative = /assessment|or submit/i;
+// Does the applicant's degree feed into this kind of programme, or are they changing field?
+export const backgroundLabels = {quant:"Mathematics, statistics, CS or data science", econ:"Economics or finance", business:"Business or management",
+  engineering:"Engineering or physics", science:"Natural sciences", social:"Social sciences or humanities", law:"Law", other:"Other"};
+const feeds = {quant:["quant","engineering"], data:["quant","engineering","science","econ"], computing:["quant","engineering"],
+  finance:["econ","quant","business","engineering"], econ:["econ","quant","business"], management:["business","econ","engineering","quant","science","social","law","other"],
+  marketing:["business","social","econ","other","quant","law","science","engineering"], policy:["social","econ","law","business","quant","science","engineering","other"]};
+export const prerequisites = {quant:"calculus, linear algebra, probability and programming", data:"statistics, linear algebra and programming",
+  computing:"programming and discrete maths (or a conversion MSc)", finance:"maths, statistics and introductory finance or economics",
+  econ:"micro- and macroeconomics and econometrics", management:"none in particular", marketing:"none in particular", policy:"none in particular"};
+export function fieldFit(track, background) {
+  if (!background || !feeds[track]) return "unknown";
+  return feeds[track].includes(background) ? "fits" : "switch";
+}
 // How a programme treats GRE/GMAT, from its published wording.
 export function greClass(p) {
   const g = p.gre || "";
@@ -37,7 +50,7 @@ export function readiness(p, profile, hasDate) {
   } else {
     gaps.push({t:"Check which English test or exemption applies and when evidence is due", d:7});
   }
-  if (["quant","data"].includes(p.track) && ["other"].includes(profile.background)) gaps.push({t:"Show quantitative coursework (maths, statistics, programming)", d:14});
+  if (fieldFit(p.track, profile.background)==="switch") gaps.push({t:"Changing field: show courses in "+prerequisites[p.track], d:21});
   if (!hasDate) gaps.push({t:"Confirm the application deadline", d:3});
   const n = gaps.filter(g=>g.d>3).length;
   const band = n===0 ? {k:"ready",label:"Ready to apply"} : n===1 ? {k:"close",label:"Close · 1 gap"} : {k:"work",label:"Needs work · "+n+" gaps"};

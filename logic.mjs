@@ -5,7 +5,7 @@ import {meetsLevel} from "./rankings.mjs?v=1";
 export const index = new Map(programmes.map(p => [p.id, p]));
 export const relatedTracks = {quant:["finance","econ","data"],finance:["quant","econ"],econ:["finance","quant","policy"],data:["computing","quant"],
   computing:["data"],management:["marketing"],marketing:["management"],policy:["econ"]};
-export const defaultProfile = {track:"explore",interest:"",country:"both",year:"2027",background:"quant",test:"maybe",english:"none",greScore:"",ieltsScore:"",grades:"",gpa:"",gpaScale:"5",workYears:"0",rankSource:"qs",rankMax:"any",budget:"any",funding:"",goal:""};
+export const defaultProfile = {track:"explore",interest:"",country:"both",year:"2027",background:"quant",test:"maybe",english:"none",greScore:"",ieltsScore:"",grades:"",gpa:"",gpaScale:"5",workYears:"0",rankSource:"qs",rankMax:"any",budget:"any",funding:"",residence:"RU",countryAny:"",degreeTitle:"",goal:""};
 export const labels = {quant:"Mathematics, statistics or computer science",econ:"Economics or finance",engineering:"Engineering or physics",other:"Other discipline"};
 export const checkedOn = "2026-12-13";
 

@@ -1,45 +1,79 @@
-// Vercel serverless function: lets the hosted ApplyPath page ask Claude.
-// Needs the ANTHROPIC_API_KEY environment variable (set it in Vercel → Project → Settings → Environment Variables).
-const MODELS = {complex: process.env.CLAUDE_MODEL_COMPLEX || "claude-sonnet-5-5", default: process.env.CLAUDE_MODEL_DEFAULT || "claude-haiku-5-5"};
+// Vercel serverless function: lets the hosted ApplyPath page call an LLM.
+// Provider: Gemini if GEMINI_API_KEY is set (free tier available in Google AI Studio), otherwise Claude if ANTHROPIC_API_KEY is set.
+// Set LLM_PROVIDER=gemini or LLM_PROVIDER=anthropic to choose explicitly when both keys exist.
+// Optional model overrides: GEMINI_MODEL, GEMINI_SEARCH_MODEL, CLAUDE_MODEL_COMPLEX, CLAUDE_MODEL_DEFAULT.
+const CLAUDE = {complex: process.env.CLAUDE_MODEL_COMPLEX || "claude-sonnet-5-5", default: process.env.CLAUDE_MODEL_DEFAULT || "claude-haiku-5-5"};
+// gemini-3.5-flash is on the free tier; free Google Search grounding is offered on gemini-2.5-flash (500 requests a day).
+const GEMINI = {text: process.env.GEMINI_MODEL || "gemini-3.5-flash", search: process.env.GEMINI_SEARCH_MODEL || "gemini-2.5-flash"};
 const hits = new Map(); // best-effort per-IP limit (per warm instance)
 
+function provider() {
+  const pick = String(process.env.LLM_PROVIDER || "").toLowerCase();
+  if (pick === "gemini" && process.env.GEMINI_API_KEY) return "gemini";
+  if (pick === "anthropic" && process.env.ANTHROPIC_API_KEY) return "anthropic";
+  if (process.env.GEMINI_API_KEY) return "gemini";
+  if (process.env.ANTHROPIC_API_KEY) return "anthropic";
+  return null;
+}
+
+async function askClaude(prompt, tier, webSearch) {
+  const payload = {model: CLAUDE[tier], max_tokens: tier === "complex" ? 3000 : 1500, messages: [{role: "user", content: prompt}]};
+  if (webSearch) payload.tools = [{type: "web_search_20250305", name: "web_search", max_uses: 4}];
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {"content-type": "application/json", "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01"},
+    body: JSON.stringify(payload)
+  });
+  const data = await r.json();
+  if (!r.ok) throw Object.assign(new Error("upstream"), {status: r.status, type: data?.error?.type});
+  const blocks = data.content || [];
+  const text = blocks.filter(b => b.type === "text").map(b => b.text).join("").trim();
+  const sources = [];
+  for (const b of blocks) for (const c of b.citations || []) if (c.url && !sources.some(s => s.url === c.url)) sources.push({url: c.url, title: c.title || c.url});
+  return {text, sources};
+}
+
+async function askGemini(prompt, tier, webSearch) {
+  const model = webSearch ? GEMINI.search : GEMINI.text;
+  const payload = {contents: [{role: "user", parts: [{text: prompt}]}], generationConfig: {maxOutputTokens: tier === "complex" ? 4096 : 2048}};
+  if (webSearch) payload.tools = [{google_search: {}}];
+  const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+    method: "POST",
+    headers: {"content-type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY},
+    body: JSON.stringify(payload)
+  });
+  const data = await r.json();
+  if (!r.ok) throw Object.assign(new Error("upstream"), {status: r.status, type: data?.error?.status});
+  const cand = (data.candidates || [])[0] || {};
+  const text = (cand.content?.parts || []).map(p => p.text || "").join("").trim();
+  const sources = [];
+  for (const c of cand.groundingMetadata?.groundingChunks || []) {
+    const url = c.web?.uri; if (url && !sources.some(s => s.url === url)) sources.push({url, title: c.web?.title || url});
+  }
+  return {text, sources};
+}
+
 module.exports = async (req, res) => {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (req.method === "GET") return res.status(200).json({enabled: Boolean(key), webSearch: Boolean(key)});
+  const which = provider();
+  if (req.method === "GET") return res.status(200).json({enabled: Boolean(which), webSearch: Boolean(which), provider: which});
   if (req.method !== "POST") return res.status(405).json({error: "method"});
-  if (!key) return res.status(503).json({error: "not_configured"});
+  if (!which) return res.status(503).json({error: "not_configured"});
 
   const ip = String(req.headers["x-forwarded-for"] || "").split(",")[0] || "?";
   const now = Date.now(), list = (hits.get(ip) || []).filter(t => now - t < 60000);
   if (list.length >= 20) return res.status(429).json({error: "rate_limited"});
   list.push(now); hits.set(ip, list);
 
-  const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : (req.body || {});
+  let body = req.body || {};
+  if (typeof body === "string") { try { body = JSON.parse(body || "{}"); } catch { body = {}; } }
   const prompt = String(body.prompt || "");
   if (!prompt || prompt.length > 60000) return res.status(400).json({error: "bad_prompt"});
   const tier = body.tier === "complex" ? "complex" : "default";
 
-  const payload = {
-    model: MODELS[tier],
-    max_tokens: tier === "complex" ? 3000 : 1500,
-    messages: [{role: "user", content: prompt}]
-  };
-  if (body.webSearch) payload.tools = [{type: "web_search_20250305", name: "web_search", max_uses: 4}];
-
   try {
-    const r = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {"content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01"},
-      body: JSON.stringify(payload)
-    });
-    const data = await r.json();
-    if (!r.ok) return res.status(r.status === 429 ? 429 : 502).json({error: data?.error?.type || "upstream"});
-    const blocks = data.content || [];
-    const text = blocks.filter(b => b.type === "text").map(b => b.text).join("").trim();
-    const sources = [];
-    for (const b of blocks) for (const c of b.citations || []) if (c.url && !sources.some(s => s.url === c.url)) sources.push({url: c.url, title: c.title || c.url});
-    return res.status(200).json({text, sources});
+    const out = which === "gemini" ? await askGemini(prompt, tier, Boolean(body.webSearch)) : await askClaude(prompt, tier, Boolean(body.webSearch));
+    return res.status(200).json({...out, provider: which});
   } catch (e) {
-    return res.status(502).json({error: "upstream"});
+    return res.status(e.status === 429 ? 429 : 502).json({error: e.type || "upstream"});
   }
 };

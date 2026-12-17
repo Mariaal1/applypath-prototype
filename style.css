@@ -294,3 +294,23 @@ dd{margin:0 0 7px;color:var(--mute)}
 .acc-links{display:flex;flex-direction:column;gap:.4rem;margin-top:.75rem}
 .account-card .actions{margin:0}
 @media(max-width:690px){.account-btn #account-label{display:none}.account-btn{padding:.25rem}}
+
+.any-country{display:flex;gap:.5rem;align-items:flex-start;padding:.45rem .4rem;margin-bottom:.4rem;border-bottom:1px solid var(--line);font-weight:400}
+.funding{margin:0 0 1rem;padding:1rem}
+.funding>summary{cursor:pointer}
+.finder{margin:.75rem 0}
+.finder label{font-weight:600;display:block;margin-bottom:.3rem}
+.finder textarea{width:100%}
+.funds,.fund-results{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:.6rem;margin:.5rem 0}
+.fund{border:1px solid var(--line);border-radius:10px;padding:.7rem .85rem;background:var(--paper,#fff)}
+.fund h4{margin:0 0 .3rem;font-size:.98rem}
+.fund p{margin:.25rem 0;font-size:.9rem}
+.fund-no{opacity:.65}
+.fund-found dl{display:grid;grid-template-columns:80px 1fr;gap:.15rem .5rem;font-size:.88rem;margin:.3rem 0}
+.fund-found dt{font-weight:600}.fund-found dd{margin:0}
+.fund-h{font-size:1rem;margin:1rem 0 .2rem}
+
+.switch-note{margin:.6rem 0 0;padding:.6rem .8rem;border-radius:10px;background:#fff6df;font-size:.9rem}
+
+.finder-box{margin:0 0 1rem;padding:1rem}
+.finder-box h2{font-size:1.1rem;margin:0 0 .3rem}

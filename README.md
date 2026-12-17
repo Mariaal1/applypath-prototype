@@ -18,6 +18,11 @@ python3 -m http.server 8000
 | Profile, matching, catalogue (70 programmes), rankings, strategy, calendar export, fee budget, document folders | ✓ | ✓ |
 | Letter interview and drafting with Claude, voice input, university lookup with web search, tuition check | — | ✓ |
 
+## AI on the website (Vercel)
+`api/claude.js` calls an LLM from the server. Add ONE key in Vercel → Project → Settings → Environment Variables, then redeploy:
+- `GEMINI_API_KEY` — free key from Google AI Studio (aistudio.google.com). Text uses `gemini-3.5-flash`; searches use `gemini-2.5-flash` with Google Search grounding (free up to 500 requests a day).
+- or `ANTHROPIC_API_KEY` — paid Claude API.
+
 ## Data
 - Programme requirements and deadlines: official university pages, checked December 2026.
 - Rankings: QS World University Rankings 2027; FT Masters in Finance 2026.
