@@ -363,3 +363,6 @@ export function mountCoach(root, sample, opts) {
   render();
   if (s.draft) opts.setDraft(s.draft, (opts.notesOnly ? "Your notes" : opts.kind === "sop" ? "Statement of purpose" : "Motivation letter") + " · written by AI from your answers");
 }
+
+// Used by automated checks of the prompts (no effect on the page).
+export const promptKit = {context, questionRules, writePrompt, criteriaList, nextQuestion};
