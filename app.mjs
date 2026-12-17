@@ -49,6 +49,7 @@ const state = {
 const profileForm = $("profile-form");
 let databaseRows = [], databaseTotal = 0, databaseQueryId = 0, databaseTimer, databaseLoading = false;
 let editingProfileStep = null;
+let renderedChoices = "";
 for (const select of [profileForm.elements.track,$("track")]) {
   for (const [id,label] of Object.entries(tracks)) {
     const option = document.createElement("option");
@@ -343,10 +344,19 @@ function renderCatalogue() {
   const unchecked=filtered.filter(({p})=>!tuitionOf(p.id)).length;
   $("match-extra").innerHTML = (excluded.length ? '<p class="hint">'+excluded.length+' over your budget '+(state.showOverBudget?'shown':'hidden')+'. <button type="button" class="text-link" id="toggle-over">'+(state.showOverBudget?'Hide them':'Show them')+'</button></p>' : '') +
     (view === "recommended" && state.profile.budget!=="any" && unchecked && coachSample ? '<p class="hint">'+unchecked+' with tuition to check. <button type="button" class="text-link" id="check-all-tuition">Check tuition with AI</button></p>':'');
-  $("cards").innerHTML = shown.length ? shown.map(({p,reason})=>overview(p,reason)).join("") :
+  const markup = shown.length ? shown.map(({p,reason})=>overview(p,reason)).join("") :
     view === "shortlist" && !state.shortlist.length ? '<div class="empty"><h2>Your shortlist is empty</h2><p>Save a programme to see it here and build a plan.</p><button type="button" class="secondary" data-programme-view="recommended">See recommendations</button></div>' :
     '<div class="empty"><h2>No programmes match these filters</h2><p>Try a different term or browse all programmes.</p><div class="actions"><button type="button" class="secondary" data-clear-filters>Clear filters</button>' +
     (view === "all" ? '' : '<button type="button" class="text-link" data-programme-view="all">View all programmes</button>') + '</div></div>';
+  if (markup!==renderedChoices) {
+    const cards=$("cards");
+    const expanded=new Set([...cards.querySelectorAll(".card:has(details[open]) [data-toggle]")].map(button=>button.dataset.toggle));
+    cards.innerHTML=markup;
+    renderedChoices=markup;
+    for (const card of cards.querySelectorAll(".card")) {
+      if (expanded.has(card.querySelector("[data-toggle]").dataset.toggle)) card.querySelector("details").open=true;
+    }
+  }
   $("expand-matches").hidden = shown.length>=total;
   $("expand-matches").disabled = databaseLoading;
 }
