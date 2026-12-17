@@ -74,10 +74,28 @@ At Gemini Flash-class list prices (≈ $0.30–0.75 per 1M input, $2.50–3.75 p
 
 ## 4. How paid AI models would be added later (not in the MVP)
 
-### Today (MVP)
-- One server endpoint (`api/claude.js` on Vercel) holds the API key. The browser never sees it.
-- Provider: **Gemini** (free tier) or **Claude**, chosen by an environment variable.
-- In the claude.ai artifact the page uses Claude directly.
+### Today (prototype)
+The prototype has two working versions. Both use the same interface and the same AI prompts.
+
+| Version | Where AI comes from | Accounts and database | When to use it |
+|---|---|---|---|
+| **Website** (applypath-prototype.vercel.app) | Server endpoint `api/claude.js` with the owner's **Gemini** key (free tier) or a Claude key. The browser never sees the key. Default model `gemini-3.8-flash`, fallback `gemini-2.5-flash`. | Yes: email + code, Postgres, sync between devices | The real product prototype. AI works once `GEMINI_API_KEY` is set in Vercel |
+| **claude.ai version** (private link) | The page asks Claude through the viewer's own claude.ai account. No key needed | No (data stays in the browser) | Demo and backup for the presentation; works even if the website has no key |
+
+If the website runs without a key, it does not break: the AI coach is replaced by a step-by-step interview with an outline built from the answers, plus a small model that runs in the browser (about 388 MB, needs a modern computer). Search buttons say that AI search is off.
+
+### Options for where AI runs later
+
+| Option | Quality | Cost | Privacy | Main drawback | Verdict |
+|---|---|---|---|---|---|
+| **1. Our server key, one provider** (today) | High (Flash class) | Free tier, then well under $1 per user per cycle | Free tiers may use prompts for training | One provider; limits of the free tier | Keep for the MVP |
+| **2. Model router by task and plan** | Highest where it matters (strong model for statements) | Pay only for Plus users' heavy tasks | Paid endpoints for personal data | Needs server plan checks and quotas | **Next step after payments** |
+| **3. Fallback chain** (Gemini → Claude → Groq) | Same as main model | Small extra | Depends on each provider | More code and monitoring | Add with option 2 |
+| **4. Larger model in the browser** (1.5–3B, WebGPU) | Medium: fine for questions, weak for full statements | Free for us | Best: text never leaves the device | 1.5–2 GB download, needs WebGPU, poor on phones | Offline / privacy mode only |
+| **5. User brings their own key** | High | Free for us | User's own account | Confusing for students | Only for power users |
+| **6. Keyless free public APIs** | Unpredictable | Free | Unknown data handling | Can disappear any day | Not for personal statements |
+| **7. Our own fine-tuned or hosted open model** | Medium–high, tuned to admissions | GPU hosting cost | Full control | Needs data, MLOps, money | Only at scale |
+| **8. Human review on top of AI** (Mentor tier) | Highest | Expert time (main cost) | Under contract | Does not scale for free users | Paid tier, see section 2 |
 
 ### Next: a model router by task and plan
 
@@ -93,11 +111,11 @@ At Gemini Flash-class list prices (≈ $0.30–0.75 per 1M input, $2.50–3.75 p
 3. **Fallback chain.** If the main provider is rate-limited or down: Gemini → Groq (free open models) → friendly retry message.
 4. **Caching.** Search results and fee checks are cached per query (already done in the browser for the finder); the server cache would share them between users for public facts such as fees and deadlines.
 5. **Privacy.** Statements contain personal data. Free tiers of some providers may use prompts to improve models, so paid users go only through paid endpoints with no training on data. Free users get a clear notice.
-6. **Accounts and payments.** Email sign-in (magic link), plan stored on the server, a payment provider that works for students from Russia, receipts.
+6. **Payments.** Accounts with email codes and the plan stored on the server already exist; still needed: a payment provider that works for students from Russia, receipts, and real email delivery (Resend key and our own domain).
 7. **Measurement.** Paywall view → upgrade conversion, drafts per user, cost per user, refund requests.
 
 ### Not in the MVP on purpose
-Real payments, server accounts, model routing by plan, human mentors, email reminders. The MVP tests the behaviour first: **do users reach the 3rd programme, and do they click "Get Plus"?**
+Real payments, model routing by plan, human mentors, email reminders. (Accounts with email codes and a Postgres database are already in the prototype.) The MVP tests the behaviour first: **do users reach the 3rd programme, and do they click "Get Plus"?**
 
 ---
 
