@@ -1,4 +1,4 @@
-// World university directory (open Hipo list, ~10k universities) + programme lookup with AI web search.
+// Programme lookup by name, with catalogue and live web results.
 // Programmes found this way are stored in this browser and join the catalogue like any other record.
 import {programmes, countries, tracks} from "./catalogue.mjs?v=p16";
 import {index} from "./logic.mjs?v=p16";
@@ -18,15 +18,6 @@ function addToCatalogue(rec) {
 // Called once at start-up, before the first render.
 export function loadCustomProgrammes() { custom.forEach(addToCatalogue); }
 export const isCustom = id => custom.some(r => r.id === id);
-
-let dir = null;
-async function directory() {
-  if (dir) return dir;
-  const res = await fetch("./universities.json");
-  if (!res.ok) throw new Error("directory_unavailable");
-  dir = await res.json();
-  return dir;
-}
 
 const safeUrl = u => /^https:\/\/[^\s"<>]+$/i.test(String(u || "")) ? String(u) : "";
 const today = () => { const d = new Date(); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
@@ -114,101 +105,76 @@ export function webSearchLink(query, website = "") {
 
 // Renders the "find any programme" panel into root. onAdded(record) is called after the user adds it.
 export function mountLookup(root, {getYear, onAdded}) {
-  let picked = null, preview = null, busy = false;
+  let preview = null, busy = false;
   root.innerHTML =
     '<details class="surface lookup"><summary><strong>Can’t find your programme?</strong> Look up a university or programme by name</summary>' +
-    '<div class="row lookup-row"><label>University<input id="lk-uni" autocomplete="off" placeholder="Start typing, e.g. Columbia, LSE, Sorbonne" role="combobox" aria-expanded="false" aria-controls="lk-list"></label>' +
-    '<label>Programme<input id="lk-prog" maxlength="120" placeholder="e.g. MS in Financial Engineering"></label></div>' +
-    '<ul id="lk-list" class="lookup-list" role="listbox" hidden></ul>' +
-    '<div class="actions"><button class="primary" type="button" id="lk-go">Find with AI</button></div>' +
+    '<form id="lk-form"><div class="row lookup-row"><label>University<input id="lk-uni" autocomplete="off" maxlength="120" placeholder="e.g. Imperial College London"></label>' +
+    '<label>Programme<input id="lk-prog" autocomplete="off" maxlength="120" placeholder="e.g. MS in Financial Engineering"></label></div>' +
+    '<div class="actions"><button class="primary" type="submit" id="lk-go">Find with AI</button></div></form>' +
     '<p class="hint" id="lk-status" role="status"></p><div id="lk-preview"></div>' +
-    '<p class="hint">University suggestions come from the Hipo directory. Start with either field. Programme cards link to their source.</p></details>';
+    '<p class="hint">Enter a university, a programme, or both. Results include links to the source.</p></details>';
   const $ = s => root.querySelector(s);
   const status = t => { $("#lk-status").textContent = t; };
-  $("#lk-uni").addEventListener("focus", () => directory().catch(() => status("Could not load the university list.")));
-  $("#lk-uni").addEventListener("input", async e => {
-    picked = null;
-    const q = e.target.value.trim().toLowerCase();
-    const list = $("#lk-list");
-    if (q.length < 2) { list.hidden = true; return; }
-    let d;
-    try { d = await directory(); } catch { list.hidden = true; return; }
-    if ($("#lk-uni").value.trim().toLowerCase() !== q) return;
-    const scored = [];
-    for (const r of d) {
-      const n = r[0].toLowerCase(), i = n.indexOf(q);
-      if (i < 0) continue;
-      const rank = n.startsWith(q) || n.startsWith("university of " + q) || n.startsWith("the " + q) ? 0 : (i === 0 || n[i - 1] === " ") ? 1 : 2;
-      scored.push([rank, r[0].length, r]);
-    }
-    scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    const hits = scored.slice(0, 8).map(x => x[2]);
-    list.innerHTML = hits.map((r, i) => '<li role="option"><button type="button" data-pick="' + i + '">' + esc(r[0]) + ' <small>' + esc(r[2]) + '</small></button></li>').join("") ||
-      '<li class="hint">No match in the list — you can still type the full name.</li>';
-    list.hidden = false; e.target.setAttribute("aria-expanded", "true");
-    list.onclick = ev => {
-      const b = ev.target.closest("[data-pick]"); if (!b) return;
-      const r = hits[Number(b.dataset.pick)];
-      picked = {name: r[0], cc: r[1], country: r[2], web: r[3]};
-      $("#lk-uni").value = r[0]; list.hidden = true; $("#lk-uni").setAttribute("aria-expanded", "false"); $("#lk-prog").focus();
+  $("#lk-form").addEventListener("submit", async event=>{
+    event.preventDefault();
+    if (busy) return;
+    const b = $("#lk-go");
+    const name = $("#lk-uni").value.trim(), prog = $("#lk-prog").value.trim();
+    if (!name && !prog) { status("Enter a university or a programme."); return; }
+    const results = $("#lk-preview");
+    const local = catalogueLookup(name, prog);
+    const known = name && local.length && local.every(p=>p.school===local[0].school) ? local[0] : null;
+    const fallback = message => {
+      preview = null;
+      results.innerHTML = local.map(p=>'<article class="card lookup-card"><div class="meta">From the ApplyPath catalogue</div><h2>' + esc(p.degree) + '</h2><p class="school">' + esc(p.school) + '</p><dl>' +
+        [["Academic entry",p.academics],["GRE / GMAT",p.gre],["English",p.english],["Documents",p.documents]]
+          .map(([label,value])=>'<dt>' + label + '</dt><dd>' + esc(value || "Confirm with the programme") + '</dd>').join("") + '</dl>' +
+        (safeUrl(p.source) ? '<p><a href="' + esc(p.source) + '" target="_blank" rel="noopener noreferrer">Official admissions source</a></p>' : '') +
+        '<button type="button" class="secondary" data-lookup-id="' + esc(p.id) + '">Add to shortlist</button></article>').join("") +
+        '<p><a href="' + esc(webSearchLink([name,prog].filter(Boolean).join(" "),known?.source)) + '" target="_blank" rel="noopener noreferrer">Search university pages on Google</a></p>';
+      status(message + (local.length ? " Here are matches from the ApplyPath catalogue." : " No catalogue matches for this request."));
     };
-  });
-  root.addEventListener("click", async ev => {
-    const b = ev.target.closest("button"); if (!b || busy) return;
-    if (b.id === "lk-go") {
-      const name = $("#lk-uni").value.trim(), prog = $("#lk-prog").value.trim();
-      if (!name && !prog) { status("Enter a university or a programme."); return; }
-      const results = $("#lk-preview");
-      const local = catalogueLookup(name, prog);
-      const fallback = message => {
-        preview = null;
-        results.innerHTML = local.map(p=>'<article class="card lookup-card"><div class="meta">From the ApplyPath catalogue</div><h2>' + esc(p.degree) + '</h2><p class="school">' + esc(p.school) + '</p><dl>' +
-          [["Academic entry",p.academics],["GRE / GMAT",p.gre],["English",p.english],["Documents",p.documents]]
-            .map(([label,value])=>'<dt>' + label + '</dt><dd>' + esc(value || "Confirm with the programme") + '</dd>').join("") + '</dl>' +
-          (safeUrl(p.source) ? '<p><a href="' + esc(p.source) + '" target="_blank" rel="noopener noreferrer">Official admissions source</a></p>' : '') +
-          '<button type="button" class="secondary" data-lookup-id="' + esc(p.id) + '">Add to shortlist</button></article>').join("") +
-          '<p><a href="' + esc(webSearchLink([name,prog].filter(Boolean).join(" "),picked?.web)) + '" target="_blank" rel="noopener noreferrer">Search university pages on Google</a></p>';
-        status(message + (local.length ? " Here are matches from the ApplyPath catalogue." : " No catalogue matches for this request."));
+    busy = true; b.disabled = true; results.replaceChildren();
+    status("Looking for programme sources…");
+    try {
+      const uni = {name:known?.school || name, cc:known?.country || "XX", country:countries[known?.country] || "Other", web:known?.source || ""};
+      const sample = await getSample();
+      if (!sample || !(await sample.limits?.())?.webSearch) {
+        fallback("Live AI web search is unavailable.");
+        return;
+      }
+      const year = getYear();
+      const res = await sample(lookupPrompt(uni, prog, year), {webSearch:true, modelTier:"default", cache:false});
+      const v = parseJSON(res.text);
+      if (v?.found!==true || !v.degree || !safeUrl(v.source) || (!name && !v.university)) {
+        fallback("AI could not verify a specific official programme page.");
+        return;
+      }
+      const inferredCode = String(v.country_code || "").toUpperCase().replace(/^GB$/, "UK");
+      const school = known ? uni : {
+        name: String(v.university || name).slice(0, 120),
+        country: String(v.country || "Other").slice(0, 80),
+        cc: /^[A-Z]{2}$/.test(inferredCode) ? inferredCode : "XX"
       };
-      busy = true; b.disabled = true; results.replaceChildren();
-      status("Looking for programme sources…");
-      try {
-        const uni = picked && picked.name === name ? picked : {name, cc:"XX", country:"Other", web:""};
-        const sample = await getSample();
-        if (!sample || !(await sample.limits?.())?.webSearch) {
-          fallback("Live AI web search is unavailable.");
-          return;
-        }
-        const year = getYear();
-        const res = await sample(lookupPrompt(uni, prog, year), {webSearch:true, modelTier:"default", cache:false});
-        const v = parseJSON(res.text);
-        if (v?.found!==true || !v.degree || !safeUrl(v.source) || (!name && !v.university)) {
-          fallback("AI could not verify a specific official programme page.");
-          return;
-        }
-        const inferredCode = String(v.country_code || "").toUpperCase().replace(/^GB$/, "UK");
-        const school = name ? uni : {
-          name: String(v.university).slice(0, 120),
-          country: String(v.country || "Other").slice(0, 80),
-          cc: /^[A-Z]{2}$/.test(inferredCode) ? inferredCode : "XX"
-        };
-        preview = toRecord(school, prog, v, year);
-        const srcs = (res.sources || []).filter(s => safeUrl(s.url)).slice(0, 4);
-        $("#lk-preview").innerHTML = '<article class="card lookup-card"><div class="meta">' + esc(preview.countryName + " · " + preview.city + " · " + preview.cycle) + ' · <span class="badge">Found by AI · check source</span></div>' +
-          '<h2>' + esc(preview.degree) + '</h2><p class="school">' + esc(preview.school) + '</p><dl>' +
-          [["Academic entry", preview.academics], ["GRE / GMAT", preview.gre], ["English", preview.english], ["Documents", preview.documents],
-           ["Application date", preview.dates.map(d => d[0] + " · " + d[1]).join("; ") || "Not found for this intake — confirm on the source"]]
-            .map(([k, x]) => '<dt>' + esc(k) + '</dt><dd>' + esc(x || "Not stated on the official page") + '</dd>').join("") + '</dl>' +
-          (preview.note ? '<p class="hint">' + esc(preview.note) + '</p>' : '') +
-          (preview.source ? '<p><a href="' + esc(preview.source) + '" target="_blank" rel="noopener noreferrer">Official source</a></p>' : '') +
-          (srcs.length ? '<p class="hint">Pages the AI read: ' + srcs.map(s => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.title || s.url) + '</a>').join(" · ") + '</p>' : '') +
-          '<div class="actions"><button class="primary" type="button" id="lk-add">Add to catalogue and shortlist</button></div></article>';
-        status("Check the details against the official source before relying on them.");
-      } catch (e) {
-        fallback(e?.code==="rate_limited" ? "Gemini’s live web search has reached its usage limit." : "Live AI web search did not finish.");
-      } finally { busy = false; b.disabled = false; }
-      return;
-    }
+      preview = toRecord(school, prog, v, year);
+      const srcs = (res.sources || []).filter(s => safeUrl(s.url)).slice(0, 4);
+      $("#lk-preview").innerHTML = '<article class="card lookup-card"><div class="meta">' + esc(preview.countryName + " · " + preview.city + " · " + preview.cycle) + ' · <span class="badge">Found by AI · check source</span></div>' +
+        '<h2>' + esc(preview.degree) + '</h2><p class="school">' + esc(preview.school) + '</p><dl>' +
+        [["Academic entry", preview.academics], ["GRE / GMAT", preview.gre], ["English", preview.english], ["Documents", preview.documents],
+         ["Application date", preview.dates.map(d => d[0] + " · " + d[1]).join("; ") || "Not found for this intake — confirm on the source"]]
+          .map(([k, x]) => '<dt>' + esc(k) + '</dt><dd>' + esc(x || "Not stated on the official page") + '</dd>').join("") + '</dl>' +
+        (preview.note ? '<p class="hint">' + esc(preview.note) + '</p>' : '') +
+        (preview.source ? '<p><a href="' + esc(preview.source) + '" target="_blank" rel="noopener noreferrer">Official source</a></p>' : '') +
+        (srcs.length ? '<p class="hint">Pages the AI read: ' + srcs.map(s => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.title || s.url) + '</a>').join(" · ") + '</p>' : '') +
+        '<div class="actions"><button class="primary" type="button" id="lk-add">Add to catalogue and shortlist</button></div></article>';
+      status("Check the details against the official source before relying on them.");
+    } catch (e) {
+      fallback(e?.code==="rate_limited" ? "Gemini’s live web search has reached its usage limit." : "Live AI web search did not finish.");
+    } finally { busy = false; b.disabled = false; }
+  });
+  root.addEventListener("click", event=>{
+    const b = event.target.closest("button");
+    if (!b || busy) return;
     if (b.dataset.lookupId) {
       const record = index.get(b.dataset.lookupId);
       if (record && onAdded(record)) { b.textContent = "On shortlist"; b.disabled = true; }

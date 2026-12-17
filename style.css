@@ -204,10 +204,6 @@ dd{margin:0 0 7px;color:var(--mute)}
 /* World lookup */
 .lookup summary{cursor:pointer;line-height:1.5}
 .lookup-row{margin-top:12px}
-.lookup-list{list-style:none;margin:4px 0 8px;padding:0;border:1px solid var(--line);border-radius:8px;background:var(--paper);max-height:300px;overflow:auto}
-.lookup-list button{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 12px;min-height:40px;font:inherit;cursor:pointer;color:inherit}
-.lookup-list button:hover,.lookup-list button:focus{background:var(--soft)}
-.lookup-list small{color:var(--mute)}.lookup-list .hint{padding:9px 12px}
 .lookup-card{margin-top:12px}.badge{background:var(--warm);color:var(--amber);border-radius:5px;padding:1px 6px;font-size:.8rem}
 
 .shortlist-step button{border:1px dashed var(--line)!important}

@@ -1,7 +1,7 @@
 // Funding options and a free-form "find me an opportunity" search with AI.
 // Scholarship facts checked on 17 December 2026 on the official pages linked below; rules change every cycle.
 import {countries, tracks, regions, programmes} from "./catalogue.mjs?v=p16";
-import {addFound} from "./lookup.mjs?v=p29";
+import {addFound} from "./lookup.mjs?v=p30";
 import {queryCandidates, index} from "./logic.mjs?v=p16";
 import {backgroundLabels, fieldFit, bridges} from "./readiness.mjs?v=p16";
 const CACHE = "applypath.finder.v1";
