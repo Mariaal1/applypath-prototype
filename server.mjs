@@ -31,17 +31,31 @@ function snapshot() {
   }
   return {keys, savedAt: new Date().toISOString()};
 }
-let timer = null, syncing = false, statusCb = () => {};
+let timer = null, inFlight = null, pending = false, statusCb = () => {};
 export function onSyncStatus(cb) { statusCb = cb; }
 function planOf(keys) { try { return JSON.parse(keys["applypath.plan.v1"] || "{}").plan || "free"; } catch { return "free"; } }
-async function push() {
-  if (!user() || syncing) return;
-  syncing = true; statusCb("saving");
-  try { const data = snapshot(); await post("./api/state", {data, plan: planOf(data.keys)}, "PUT"); statusCb("saved"); }
-  catch { statusCb("error"); }
-  syncing = false;
+function push() {
+  if (!user()) return Promise.resolve();
+  pending = true;
+  if (inFlight) return inFlight;
+  inFlight = (async () => {
+    while (pending && user()) {
+      pending = false;
+      statusCb("saving");
+      try {
+        const data = snapshot();
+        await post("./api/state", {data, plan: planOf(data.keys)}, "PUT");
+        statusCb("saved");
+      } catch { statusCb("error"); }
+    }
+  })().finally(() => { inFlight = null; });
+  return inFlight;
 }
-export function schedulePush() { if (!user()) return; clearTimeout(timer); timer = setTimeout(push, 1200); }
+export function schedulePush() {
+  if (!user()) return;
+  clearTimeout(timer);
+  timer = setTimeout(push, 1200);
+}
 
 let patched = false;
 function patchStorage() {

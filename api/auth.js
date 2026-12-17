@@ -13,15 +13,15 @@ const {db, ensureSchema, hashPassword, checkPassword, setSession, clearSession, 
 
 const validEmail = e => /^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$/.test(e);
 const publicUser = u => u && ({id: u.id, email: u.email, name: u.name, plan: u.plan, plan_until: u.plan_until || null, email_verified: u.email_verified, created_at: u.created_at});
-const emailMode = () => process.env.RESEND_API_KEY ? "email" : "demo";
+const emailMode = () => process.env.RESEND_API_KEY ? "email" : "unavailable";
 
 async function deliver(user, purpose) {
+  if (emailMode() !== "email") return {delivery: "unavailable"};
   const code = await issueCode(user.id, purpose);
   let via;
   try { via = await sendCodeEmail(user.email, code, purpose); }
   catch (e) { console.error(e); return {delivery: "failed"}; }
-  // Without an email provider the prototype shows the code on screen so the flow can still be tested.
-  return via === "email" ? {delivery: "email"} : {delivery: "demo", demoCode: code};
+  return {delivery: via === "email" ? "email" : "unavailable"};
 }
 
 module.exports = async (req, res) => {
@@ -46,6 +46,10 @@ module.exports = async (req, res) => {
       await db().query("update users set plan = 'plus', plan_until = current_date + interval '12 months' where id = $1", [u.id]);
       return send(res, 200, {user: publicUser(await currentUser(req))});
     }
+    if (["forgot", "reset", "verify", "resend"].includes(action) && emailMode() !== "email") {
+      return send(res, 503, {error: "Email delivery is unavailable. You can still sign in with your password."});
+    }
+
     if (action === "verify" || action === "resend") {
       const u = await currentUser(req);
       if (!u) return send(res, 401, {error: "Sign in first."});
@@ -83,8 +87,8 @@ module.exports = async (req, res) => {
     if (action === "forgot") {
       const u = (await db().query("select * from users where email = $1", [email])).rows[0];
       // Same answer whether or not the account exists, so emails cannot be probed.
-      if (!u) return send(res, 200, {delivery: emailMode()});
-      return send(res, 200, await deliver(u, "reset"));
+      if (u) await deliver(u, "reset");
+      return send(res, 200, {delivery: "email"});
     }
     if (action === "reset") {
       if (password.length < 8) return send(res, 400, {error: "Use at least 8 characters for the new password."});

@@ -1,5 +1,5 @@
 // UI for the server: account sign-in/sign-up and the programme database.
-import * as server from "./server.mjs?v=p16";
+import * as server from "./server.mjs?v=p19";
 import {addRecord} from "./lookup.mjs?v=p16";
 import {saveAccount, account, providers, guessProvider} from "./inbox.mjs?v=p16";
 import {countries, tracks} from "./catalogue.mjs?v=p16";
@@ -30,7 +30,8 @@ export function mountServerAccount(root, {onChange, onPlans, planLabel}) {
     const titles = {login: "Sign in", signup: "Create your account", verify: "Confirm your email", forgot: "Reset your password", reset: "Set a new password"};
     const intro = {login: "Your applications are saved to your account and open on any device.",
       signup: "Free. Keeps your profile, shortlist, statements and letters safe on any device.",
-      verify: "We sent a 6-digit code to " + (u?.email || typed.email) + ". Enter it to finish creating your account.",
+      verify: server.emailMode() === "unavailable" ? "Email delivery is unavailable. You can still use your account and save your work." :
+        "We sent a 6-digit code to " + (u?.email || typed.email) + ". Enter it to finish creating your account.",
       forgot: "Enter your email and we’ll send you a code to set a new password.",
       reset: "Enter the code from the email and your new password."};
     let fields = "";
@@ -50,8 +51,7 @@ export function mountServerAccount(root, {onChange, onPlans, planLabel}) {
       '<div class="actions"><button type="submit" class="primary">' + submit + '</button></div><div class="auth-links">' + links + '</div></form>';
   };
   const showDelivery = out => {
-    note = out.delivery === "demo" ? "Email sending is not switched on in this prototype, so here is your code: <strong>" + esc(out.demoCode) + "</strong>"
-      : out.delivery === "failed" ? "We could not send the email. Try “Send a new code” in a minute." : "";
+    note = out.delivery === "failed" ? "We could not send the email. Try “Send a new code” in a minute." : "";
   };
   root.onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
