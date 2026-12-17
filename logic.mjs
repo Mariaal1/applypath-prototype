@@ -1,11 +1,11 @@
 import { countries, profileCountries, programmes, tracks } from "./catalogue.mjs?v=global";
-import {englishEvidenceAfterApplication} from "./readiness.mjs?v=2";
+import {englishEvidenceAfterApplication,greClass} from "./readiness.mjs?v=2";
 import {meetsLevel} from "./rankings.mjs?v=1";
 
 export const index = new Map(programmes.map(p => [p.id, p]));
 export const relatedTracks = {quant:["finance","econ","data"],finance:["quant","econ"],econ:["finance","quant","policy"],data:["computing","quant"],
   computing:["data"],management:["marketing"],marketing:["management"],policy:["econ"]};
-export const defaultProfile = {track:"explore",interest:"",country:"both",year:"2027",background:"quant",test:"none",english:"none",greScore:"",ieltsScore:"",grades:"",gpa:"",workYears:"0",rankSource:"qs",rankMax:"any",budget:"any",funding:"",goal:""};
+export const defaultProfile = {track:"explore",interest:"",country:"both",year:"2027",background:"quant",test:"maybe",english:"none",greScore:"",ieltsScore:"",grades:"",gpa:"",gpaScale:"5",workYears:"0",rankSource:"qs",rankMax:"any",budget:"any",funding:"",goal:""};
 export const labels = {quant:"Mathematics, statistics or computer science",econ:"Economics or finance",engineering:"Engineering or physics",other:"Other discipline"};
 export const checkedOn = "2026-12-13";
 
@@ -33,7 +33,7 @@ export function rank(profile) {
     if (destinations.includes(p.country)) { score += 4; fit.push("Preferred destination"); }
     if (p.cycle.includes(profile.year)) { score += 3; fit.push("Target entry year"); }
     if (p.cycle !== "Check intake" && !p.cycle.includes(profile.year)) score -= 4;
-    if (profile.test === "none" && /optional|or submit|no longer required|not normally required/i.test(p.gre ?? "")) {
+    if (profile.test !== "valid" && /optional|or submit|no longer required|not normally required/i.test(p.gre ?? "")) {
       score += 1;
       fit.push("A route without a GRE/GMAT score may be available");
     }
@@ -132,6 +132,7 @@ export function queryCandidates(query,profile) {
   const providers=subjectMatches.filter(({p})=>{
     if (request.unavailableDestination || (destinations.length && !destinations.includes(p.country))) return false;
     if (!meetsLevel(p,profile)) return false;
+    if (profile.test==="no" && greClass(p)==="required") return false;
     if (request.year && p.cycle!=="Check intake" && !p.cycle.includes(request.year)) return false;
     return !request.testOptional || /optional|no longer required|not normally required|free mscf assessment/i.test(p.gre??"");
   }).map(row=>{
@@ -184,7 +185,7 @@ function greSteps(p, profile, deadline, today, before, add) {
   }
   if (p.id==="cmu" && profile.test!=="valid") {
     task("test","Choose the MSCF assessment or send a valid GRE / GMAT score",checkDate,rule,mscfAssessment.source);
-    if (deadline?.official && deadline.date===mscfAssessment.roundDeadline && profile.test==="none") {
+    if (deadline?.official && deadline.date===mscfAssessment.roundDeadline && profile.test!=="valid") {
       task("assessment-prep","Prepare for the MSCF assessment if you choose this route",deadline.date,
         "Submit the application for this round first. Carnegie Mellon sends assessment scheduling instructions after the application deadline.",
         mscfAssessment.source);
@@ -195,7 +196,7 @@ function greSteps(p, profile, deadline, today, before, add) {
     return;
   }
 
-  if (profile.test==="valid" || profile.test==="unsure") {
+  if (profile.test==="valid") {
     task("test","Check score validity and reporting instructions",checkDate,rule);
     return;
   }

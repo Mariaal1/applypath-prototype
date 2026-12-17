@@ -228,3 +228,56 @@ dd{margin:0 0 7px;color:var(--mute)}
 .chance-reach{background:#fdecea;color:#8a2a1d}.chance-target{background:#fff6df;color:#7a5500}.chance-safer{background:#e6f4ea;color:#1d5c34}
 .over{color:#8a2a1d}.fits{color:#1d5c34}
 .match-extra{margin:.25rem 0 .75rem}.match-extra .hint{margin:.25rem 0}
+
+.profile-one .profile-block{border-top:1px solid var(--line);padding-top:1rem;margin-top:1rem}
+.profile-one .profile-block:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.profile-block h2{font-size:1.1rem;margin:0 0 .6rem}
+#account.profile-block{margin-top:1rem}
+.field{display:flex;flex-direction:column;gap:.35rem;margin:.5rem 0}
+.field-label{font-weight:600}
+.multi{position:relative;max-width:420px}
+.multi-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;padding:.6rem .75rem;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);font:inherit;cursor:pointer;text-align:left}
+.multi-panel{position:absolute;z-index:20;left:0;right:0;top:calc(100% + 4px);background:var(--surface,#fff);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.12);padding:.5rem}
+.multi-panel input[type=search]{width:100%;margin-bottom:.4rem}
+.multi-list{max-height:260px;overflow:auto;display:flex;flex-direction:column}
+.multi-list label{display:flex;gap:.5rem;align-items:center;padding:.35rem .4rem;border-radius:8px;font-weight:400}
+.multi-list label:hover{background:var(--soft,#eef3ef)}
+.multi-list label[hidden]{display:none}
+.multi-foot{display:flex;justify-content:space-between;align-items:center;margin-top:.4rem}
+.chips{display:flex;flex-wrap:wrap;gap:.35rem}
+.chip{display:inline-flex;align-items:center;gap:.25rem;padding:.2rem .3rem .2rem .6rem;border-radius:999px;background:var(--soft,#eef3ef);border:1px solid var(--line);font-size:.85rem}
+.chip button{border:0;background:none;cursor:pointer;font-size:1rem;line-height:1;padding:0 .25rem}
+.chance-none{background:var(--soft,#eef3ef);color:var(--mute,#5b6b66);font-weight:500}
+.chance-note{font-size:.8rem;color:var(--mute,#5b6b66);margin:.1rem 0 .4rem}
+.account-card{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;padding:.75rem;border:1px solid var(--line);border-radius:10px}
+.notice{padding:.75rem 1rem;border-radius:10px;background:#fff6df;margin-bottom:1rem}
+.inbox{display:grid;grid-template-columns:260px 1fr;gap:1rem;align-items:start}
+.threads{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.4rem}
+.thread{width:100%;text-align:left;display:flex;flex-direction:column;gap:.1rem;padding:.6rem .7rem;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);font:inherit;cursor:pointer}
+.thread span{font-size:.85rem}.thread small{font-size:.78rem;color:var(--mute,#5b6b66)}
+.thread.active{border-color:var(--green,#1d5c4a);box-shadow:inset 3px 0 0 var(--green,#1d5c4a)}
+.thread-view{border:1px solid var(--line);border-radius:12px;padding:1rem;background:var(--surface,#fff);min-width:0}
+.thread-view h2{margin:0}
+.contact{align-items:end}
+.mail-list{display:flex;flex-direction:column;gap:.6rem;margin:.75rem 0}
+.mail{border:1px solid var(--line);border-radius:10px;padding:.6rem .8rem}
+.mail-in{background:var(--soft,#eef3ef)}
+.mail-head{display:flex;justify-content:space-between;gap:.5rem;font-size:.85rem}
+.mail-subject{font-weight:600;margin:.3rem 0 0}
+.mail-body{white-space:pre-wrap;font:inherit;margin:.3rem 0 0;overflow-wrap:anywhere}
+.mail-summary{margin-top:.4rem;font-size:.9rem}
+.mail-compose,.mail-reply{margin-top:.75rem;border-top:1px solid var(--line);padding-top:.6rem}
+.mail-compose summary,.mail-reply summary{cursor:pointer;font-weight:600}
+.mail-compose label,.mail-reply label{display:flex;flex-direction:column;gap:.25rem;margin:.4rem 0}
+.mail-todo ul{padding-left:0;list-style:none}
+@media (max-width:760px){.inbox{grid-template-columns:1fr}}
+
+.exam-help{margin:.5rem 0}
+.exam-help>summary{cursor:pointer;font-weight:600;color:var(--green,#1d5c4a)}
+.exam-advice{border:1px solid var(--line);border-radius:10px;padding:.75rem 1rem;margin:.6rem 0;background:var(--soft,#eef3ef)}
+.exam-advice h3{margin:0 0 .4rem;font-size:1rem}.exam-advice p{margin:.35rem 0}
+.exam-card{border:1px solid var(--line);border-radius:10px;padding:.5rem .75rem;margin:.4rem 0}
+.exam-card summary{cursor:pointer}
+.exam-card dl{display:grid;grid-template-columns:110px 1fr;gap:.25rem .75rem;margin:.5rem 0}
+.exam-card dt{font-weight:600}.exam-card dd{margin:0}
+#plan-exams{margin-bottom:1rem;padding:1rem}

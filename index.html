@@ -7,9 +7,9 @@
   <meta name="theme-color" content="#f4f6f1">
   <meta name="description" content="Find and compare graduate programmes, plan deadlines and draft application materials.">
   <title>ApplyPath · Graduate admissions planner</title>
-  <link rel="stylesheet" href="./style.css?v=lvl5">
+  <link rel="stylesheet" href="./style.css?v=one6">
   <script src="./claude-shim.js"></script>
-  <script type="module" src="./app.mjs?v=lvl5"></script>
+  <script type="module" src="./app.mjs?v=one6"></script>
 </head>
 <body>
   <header class="mast">
@@ -28,6 +28,7 @@
         <li><button type="button" data-stage="plan"><span aria-hidden="true">04</span>Strategy &amp; calendar</button></li>
         <li><button type="button" data-stage="drafts"><span aria-hidden="true">05</span>Statement &amp; letters</button></li>
         <li><button type="button" data-stage="docs"><span aria-hidden="true">06</span>Documents</button></li>
+        <li><button type="button" data-stage="inbox"><span aria-hidden="true">07</span>Letters to universities <small id="inbox-count"></small></button></li>
       </ol>
     </nav>
     <main>
@@ -35,81 +36,78 @@
       <section id="profile" class="view" aria-labelledby="profile-title">
         <div class="intro">
           <h1 id="profile-title" tabindex="-1">Your application profile</h1>
-          <p id="profile-intro">Set your preferences once. ApplyPath uses them to find programmes and show what you still need to apply.</p>
+          <p id="profile-intro">One page. Fill everything now or only part of it — it saves as you go. Your answers set the matches, chances and filters.</p>
         </div>
-        <section id="profile-summary" class="surface" aria-label="Saved profile" hidden>
-          <div id="profile-summary-content"></div>
-          <div class="actions">
-            <button class="primary" type="button" data-stage="match">See my matches</button>
-            <button class="text-link" type="button" data-stage="catalogue">Browse all programmes</button>
-          </div>
-          <p class="hint">Saved in this browser.</p>
-        </section>
-        <form id="profile-form" class="surface">
-          <ol class="profile-progress" id="profile-progress" aria-label="Profile setup">
-            <li>Study plans</li>
-            <li>Academic background &amp; tests</li>
-            <li>Level &amp; budget</li>
-            <li>Review</li>
-          </ol>
-          <div class="profile-step" data-profile-step="0">
-            <h2 tabindex="-1">What would you like to study?</h2>
+        <form id="profile-form" class="surface profile-one">
+          <p class="hint profile-save-note" id="profile-storage-note" role="status">Everything you enter is saved in this browser as you type. Fill what you know now and come back later.</p>
+          <section class="profile-block" aria-labelledby="pb-study">
+            <h2 id="pb-study" tabindex="-1">1. What and where you want to study</h2>
             <div class="row">
               <label>Subject focus<select name="track"><option value="explore">I’m still exploring</option></select></label>
               <label>Entry year<select name="year"><option value="2027">2027</option><option value="2028">2028</option></select></label>
             </div>
             <label>Describe what you want to study <small>optional, English or Russian</small>
-              <input type="text" name="interest" maxlength="220" placeholder="For example, product management for technology teams">
+              <input type="text" name="interest" maxlength="220" placeholder="For example, quantitative finance and risk">
             </label>
-            <fieldset class="profile-country-field">
-              <legend>Where would you like to study?</legend>
-              <p class="hint">Choose as many countries as you like. Leave them blank to explore every destination.</p>
-              <div id="profile-countries" class="profile-country-list"></div>
-            </fieldset>
-          </div>
-          <div class="profile-step" data-profile-step="1" hidden>
-            <h2 tabindex="-1">What do you already have?</h2>
+            <div class="field">
+              <span class="field-label" id="countries-label">Countries <small>choose as many as you like; none = all</small></span>
+              <div class="multi" id="country-multi">
+                <button type="button" class="multi-toggle" id="country-toggle" aria-haspopup="true" aria-expanded="false" aria-labelledby="countries-label country-toggle"><span id="country-summary">All destinations</span><span aria-hidden="true">▾</span></button>
+                <div class="multi-panel" id="country-panel" hidden>
+                  <input type="search" id="country-search" placeholder="Search countries" aria-label="Search countries">
+                  <div id="profile-countries" class="multi-list" role="group" aria-labelledby="countries-label"></div>
+                  <div class="multi-foot"><button type="button" class="text-link" id="country-clear">Clear</button><button type="button" class="secondary" id="country-done">Done</button></div>
+                </div>
+              </div>
+              <div id="country-chips" class="chips" aria-live="polite"></div>
+            </div>
+          </section>
+          <section class="profile-block" aria-labelledby="pb-grades">
+            <h2 id="pb-grades">2. Your degree and grades</h2>
             <div class="row">
               <label>Academic background<select name="background"><option value="">Not specified</option><option value="quant">Mathematics, statistics or computer science</option><option value="econ">Economics or finance</option><option value="engineering">Engineering or physics</option><option value="other">Other discipline</option></select></label>
-              <label>GRE / GMAT<select name="test"><option value="none">No valid score yet</option><option value="valid">I have a valid score</option><option value="unsure">I need to check validity</option></select></label>
-              <label>IELTS or equivalent<select name="english"><option value="none">No result yet / unsure</option><option value="valid">I have a current result</option><option value="waiver">I plan to check a waiver</option></select></label>
-                          <label>GRE or GMAT score <small>optional</small><input type="text" name="greScore" maxlength="12" inputmode="numeric" placeholder="e.g. 325 or 655"></label>
-              <label>IELTS overall <small>optional</small><input type="number" name="ieltsScore" min="0" max="9" step="0.5" inputmode="decimal" placeholder="e.g. 6.5"></label>
+              <label>GPA <small>average grade so far</small><input type="text" name="gpa" maxlength="8" inputmode="decimal" placeholder="e.g. 4.6 or 8.4"></label>
+              <label>GPA scale<select name="gpaScale"><option value="5">out of 5 (Russian scale)</option><option value="10">out of 10 (HSE 10-point)</option><option value="4">out of 4 (US)</option><option value="100">out of 100 (%)</option></select></label>
             </div>
-            <p class="hint">You can change these at any time from your profile — for example after a retake.</p>
-          </div>
-          <div class="profile-step" data-profile-step="2" hidden>
-            <h2 tabindex="-1">How high are you aiming, and what can you spend?</h2>
-            <p class="hint">These narrow the list to universities at your level and within your budget. Leave anything you’re unsure about as it is.</p>
             <div class="row">
-              <label>Your grades so far<select name="grades"><option value="">Not specified</option><option value="top">Top of the class (top 5–10%, GPA ≈ 3.8+/4 or 9+/10)</option><option value="strong">Strong (GPA ≈ 3.5–3.8/4, 8–9/10, UK first / high 2:1)</option><option value="good">Good (GPA ≈ 3.0–3.5/4, 7–8/10, 2:1)</option><option value="average">Average or below (GPA under 3.0/4)</option></select></label>
-              <label>Exact GPA <small>optional</small><input type="text" name="gpa" maxlength="20" placeholder="e.g. 8.4/10 or 3.7/4"></label>
+              <label>If you don’t know your GPA<select name="grades"><option value="">Not specified</option><option value="top">Top of the class (top 5–10%)</option><option value="strong">Strong (mostly excellent)</option><option value="good">Good (mostly good)</option><option value="average">Average or below</option></select></label>
               <label>Work or internship experience<select name="workYears"><option value="0">None yet</option><option value="0.5">Internships only</option><option value="1">About 1 year</option><option value="2">2 years or more</option></select></label>
             </div>
+          </section>
+          <section class="profile-block" aria-labelledby="pb-tests">
+            <h2 id="pb-tests">3. Tests</h2>
             <div class="row">
-              <label>Ranking to use<select name="rankSource"><option value="qs">QS World University Rankings 2027 (whole university)</option><option value="ft">FT Masters in Finance 2026 (finance programmes)</option><option value="either">Either ranking</option></select></label>
+              <label>GRE / GMAT<select name="test"><option value="maybe">Not decided yet</option><option value="valid">I have a score</option><option value="plan">I will take it</option><option value="no">Definitely not taking it</option></select></label>
+              <label>GRE or GMAT score <small>if you have one</small><input type="text" name="greScore" maxlength="12" inputmode="numeric" placeholder="e.g. 325 or 655"></label>
+            </div>
+            <p class="hint" id="gre-hint">“Definitely not” hides programmes where a GRE/GMAT is required.</p>
+            <details class="exam-help" id="exam-help"><summary>What are GRE, GMAT, IELTS, TOEFL — and which should I take?</summary><div id="exam-advice"></div></details>
+            <div class="row">
+              <label>IELTS / TOEFL<select name="english"><option value="none">Not yet</option><option value="valid">I have a result</option><option value="plan">I will take it</option><option value="waiver">I hope to get a waiver</option></select></label>
+              <label>IELTS overall <small>or TOEFL converted</small><input type="number" name="ieltsScore" min="0" max="9" step="0.5" inputmode="decimal" placeholder="e.g. 6.5"></label>
+            </div>
+          </section>
+          <section class="profile-block" aria-labelledby="pb-level">
+            <h2 id="pb-level">4. Level and budget</h2>
+            <div class="row">
+              <label>Ranking to use<select name="rankSource"><option value="qs">QS World University Rankings 2027</option><option value="ft">FT Masters in Finance 2026</option><option value="either">Either ranking</option></select></label>
               <label>How top should it be?<select name="rankMax"><option value="any">Any level</option><option value="10">Top 10</option><option value="25">Top 25</option><option value="50">Top 50</option><option value="100">Top 100</option></select></label>
             </div>
             <div class="row">
               <label>Tuition budget<select name="budget"><option value="any">No fixed limit</option><option value="10000">Up to €10,000 a year</option><option value="20000">Up to €20,000 a year</option><option value="35000">Up to €35,000 a year</option><option value="50000">Up to €50,000 a year</option><option value="70000">Up to €70,000 a year</option></select></label>
               <label>Funding<select name="funding"><option value="">I can pay myself or with family help</option><option value="scholarship">I need a scholarship</option><option value="loan">I plan to take a loan</option></select></label>
             </div>
-          </div>
-          <div class="profile-step" data-profile-step="3" hidden>
-            <h2 tabindex="-1" id="profile-goal-title">Review your profile</h2>
-            <label>Career goal <small>optional</small>
-              <textarea name="goal" rows="3" maxlength="300" placeholder="For example, build products that make healthcare easier to access"></textarea>
-            </label>
-            <div id="profile-review" class="profile-review"></div>
-          </div>
+          </section>
+          <section class="profile-block" aria-labelledby="pb-goal">
+            <h2 id="pb-goal">5. Career goal <small>optional</small></h2>
+            <textarea name="goal" rows="3" maxlength="300" placeholder="In your own words — what you want to do after the master’s"></textarea>
+          </section>
           <div class="actions profile-actions">
-            <button class="secondary" id="profile-back" type="button" hidden>Back</button>
-            <button class="primary" id="profile-next" type="submit">Continue</button>
-            <button class="text-link" id="profile-cancel" type="button" hidden>Cancel</button>
-            <button class="text-link" id="example" type="button">Use a sample profile</button>
+            <button class="primary" id="profile-next" type="submit">Save and find programmes</button>
+            <button class="text-link" id="example" type="button">Fill with a sample profile</button>
           </div>
-          <p class="hint" id="profile-storage-note">Your progress is saved in this browser as you go.</p>
         </form>
+        <section id="account" class="surface profile-block" aria-labelledby="pb-account"></section>
       </section>
       <section id="match" class="view" aria-labelledby="match-title" hidden>
         <div class="intro">
@@ -161,6 +159,7 @@
           <h1 id="plan-title" tabindex="-1">Decide where to apply and what to do next</h1>
           <p>For each programme: can you close the gaps before the deadline? Then plan tests, documents and milestones, and compare application fees.</p>
         </div>
+        <details class="surface exam-help" id="plan-exams"><summary>Which tests to take for your shortlist</summary><div id="plan-exam-advice"></div></details>
         <div id="plan-body"></div>
       </section>
       <section id="drafts" class="view" aria-labelledby="drafts-title" hidden>
@@ -178,6 +177,14 @@
           <p>One folder for each programme on your shortlist: what to send, what is ready, and your files in one place.</p>
         </div>
         <div id="docs-body"></div>
+      </section>
+      <section id="inbox" class="view" aria-labelledby="inbox-title" hidden>
+        <div class="intro">
+          <div class="eyebrow">07 / Letters to universities</div>
+          <h1 id="inbox-title" tabindex="-1">Write to admissions</h1>
+          <p>One conversation for each programme on your shortlist. Claude drafts the letter, it opens ready to send in your own mailbox, and you keep the replies and the to-dos here.</p>
+        </div>
+        <div id="inbox-body"></div>
       </section>
     </main>
   </div>

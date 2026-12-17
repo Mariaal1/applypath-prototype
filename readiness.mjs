@@ -2,6 +2,17 @@
 // It is NOT an admission probability: there is no admissions-outcome data behind it.
 const optional = /optional|no longer required|(?<!normally )not required/i;
 const alternative = /assessment|or submit/i;
+// How a programme treats GRE/GMAT, from its published wording.
+export function greClass(p) {
+  const g = p.gre || "";
+  if (!g) return "unknown";
+  if (/assessment|admission test|online (bocconi )?test|bocconi online test|CFA|recommendation letter|BT Methods/i.test(g)) return "alternative";
+  const negated = /not required|no longer required|not normally required|normally not required|not compulsory/i;
+  if (/required|\bneed|must|no (gre\/gmat )?waiver|checklist includes/i.test(g.replace(negated, ""))) return "required";
+  if (/waiver/i.test(g)) return "waivable";
+  if (/optional/i.test(g) || negated.test(g)) return "optional";
+  return "unknown";
+}
 export const englishEvidenceAfterApplication = new Set(["ox-mafe","ox-mfe","imp-fin"]);
 
 export function readiness(p, profile, hasDate) {
@@ -12,9 +23,9 @@ export function readiness(p, profile, hasDate) {
   else if (/normally not required|not normally required|exception|waiver|exempt/i.test(gre) && !/no (test |GRE\/GMAT )?waiver/i.test(gre)) {
     gaps.push({t:"Check whether your profile needs a GRE/GMAT score", d:7});
   }
-  else if (alternative.test(gre)) gaps.push({t:"Take the programme’s own assessment or a GRE/GMAT", d:21});
-  else if (profile.test === "unsure") gaps.push({t:"Check your GRE/GMAT score is valid for this intake", d:7});
-  else if (/required|must|submit .*score|official, valid/i.test(gre)) gaps.push({t:"GRE/GMAT score needed", d:42});
+  else if (alternative.test(gre) || greClass(p)==="alternative") gaps.push({t:profile.test==="no"?"Take the programme’s own admission test instead of GRE/GMAT":"Take the programme’s own assessment or a GRE/GMAT", d:21});
+
+  else if (greClass(p)==="required" || /submit .*score|official, valid/i.test(gre)) gaps.push({t:profile.test==="no"?"GRE/GMAT required — you said you won’t take it":"GRE/GMAT score needed", d:profile.test==="no"?99:42});
   else gaps.push({t:"Confirm whether a GRE/GMAT score is needed", d:7});
   const ielts = parseFloat(profile.ieltsScore);
   const needIelts = parseFloat((String(p.english||"").match(/IELTS(?: score)?(?: of)? ?(?:≥ ?|minimum (?:score )?(?:of )?)?(\d(?:\.\d)?)/i)||[])[1]);

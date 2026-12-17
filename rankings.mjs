@@ -78,17 +78,58 @@ export function rankLabel(p) {
   return parts.length ? parts.join(" · ") : "Not in QS 2027 top 100 or FT MiF 2026";
 }
 
-// A rough admission-difficulty guide from ranking tier, grades and tests. Not a probability.
-export function chance(p, profile) {
-  if (!profile.grades) return null;
+// Normalised GPA (0–1) from the number and its scale, or from the "grades" answer.
+export function gpaShare(profile) {
+  const v = parseFloat(String(profile.gpa || "").replace(",", "."));
+  const scale = Number(profile.gpaScale) || 5;
+  if (v > 0 && v <= scale) {
+    // Russian 5-point averages cluster high: 4.0 ≈ "good", 4.5 ≈ "strong", 4.8+ ≈ top.
+    if (scale === 5) return Math.min(1, 0.55 + (v - 3) * 0.2);
+    return v / scale;
+  }
+  return {top: 0.93, strong: 0.86, good: 0.78, average: 0.68}[profile.grades] ?? null;
+}
+
+// Typical admit rates for international applicants to taught master's, by how selective the school is.
+// Ballpark figures used only to give a rough starting point; schools rarely publish programme-level rates.
+// Schools whose finance/quant master's are far more selective than their overall QS rank suggests.
+const selective = {"London School of Economics": 0.12, "Carnegie Mellon University": 0.12, "Princeton University": 0.08, "Columbia University": 0.15,
+  "UC Berkeley Haas": 0.12, "HEC Paris": 0.15, "Bocconi University": 0.25, "NYU Tandon": 0.3, "University of Toronto": 0.2};
+function baseRate(p) {
+  if (selective[p.school]) return selective[p.school];
   const r = rankOf(p);
-  const tier = (r.qs && r.qs <= 15) || (r.ft && r.ft <= 15) ? 3 : (r.qs && r.qs <= 60) || (r.ft && r.ft <= 40) ? 2 : 1;
-  let strength = {top: 3, strong: 2, good: 1, average: 0}[profile.grades] ?? 1;
-  if (profile.test === "valid") strength += 0.5;
-  if (Number(profile.workYears) >= 1) strength += 0.25;
-  const gap = tier - strength;
-  if (gap >= 1.5) return {k: "reach", label: "Reach"};
-  if (gap >= 0.25) return {k: "target", label: "Target, competitive"};
-  if (gap > -1) return {k: "target", label: "Target"};
-  return {k: "safer", label: "Safer choice"};
+  const best = Math.min(r.qs ?? 999, r.ft ? r.ft * 1.5 : 999);
+  if (best <= 10) return 0.12;
+  if (best <= 30) return 0.22;
+  if (best <= 60) return 0.35;
+  if (best <= 100) return 0.5;
+  return 0.6;
+}
+
+// Rough admission-chance estimate (a range, not a promise) and what would raise it.
+export function chance(p, profile, extra = {}) {
+  const g = gpaShare(profile);
+  if (g === null) return null;
+  let m = g >= 0.9 ? 1.8 : g >= 0.85 ? 1.4 : g >= 0.8 ? 1.1 : g >= 0.75 ? 0.8 : g >= 0.7 ? 0.55 : 0.35;
+  const lifts = [];
+  if (g < 0.85) lifts.push("a higher GPA in your remaining terms");
+  const gre = extra.greClass || "unknown";
+  const score = parseInt(profile.greScore, 10);
+  const strongScore = score >= 325 && score <= 340 || score >= 680 && score <= 805;
+  if (profile.test === "valid" && strongScore) m *= 1.2;
+  else if (profile.test === "valid") m *= 1.05;
+  else if (gre === "optional" || gre === "unknown") lifts.push("a strong GRE/GMAT (325+ / 680+)");
+  if (extra.ieltsGap) { m *= 0.6; lifts.push("an IELTS score that meets the minimum"); }
+  if (["quant", "data"].includes(p.track)) {
+    if (["quant", "engineering"].includes(profile.background)) m *= 1.15;
+    else if (profile.background === "other") { m *= 0.6; lifts.push("maths and programming courses on your transcript"); }
+  }
+  if (["finance", "econ"].includes(p.track) && profile.background === "econ") m *= 1.1;
+  const work = Number(profile.workYears) || 0;
+  if (work >= 1) m *= 1.1; else if (work > 0) m *= 1.05; else lifts.push("a finance or data internship");
+  const point = Math.min(0.75, Math.max(0.03, baseRate(p) * m));
+  const spread = Math.max(0.04, point * 0.22);
+  const lo = Math.max(2, Math.round((point - spread) * 100)), hi = Math.min(85, Math.round((point + spread) * 100));
+  const k = point < 0.2 ? "reach" : point < 0.45 ? "target" : "safer";
+  return {k, label: "≈" + lo + "–" + hi + "% · " + (k === "reach" ? "Reach" : k === "target" ? "Target" : "Likely"), lo, hi, lifts: lifts.slice(0, 3)};
 }
