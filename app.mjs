@@ -3,13 +3,14 @@ import {index,defaultProfile,safe,dateLabel,rank,filterRank,queryCandidates,avai
 import {runModel,matchLocally,askSopFollowUp,draftSopLocally} from "./model.mjs?v=sop2";
 import {feeScenario,feeMoney} from "./fees.mjs?v=nav4";
 import {readiness,greClass,fieldFit,backgroundLabels,prerequisites,bridges} from "./readiness.mjs?v=2";
-import {getSample,getDictation,mountCoach} from "./coach.mjs?v=4";
+import {getSample,getDictation,mountCoach} from "./coach.mjs?v=5";
 import {renderDocuments,saveDraftToFolder} from "./documents.mjs?v=1";
 import {loadCustomProgrammes,mountLookup} from "./lookup.mjs?v=2";
 import {rankLabel,chance,rankingSources} from "./rankings.mjs?v=1";
 import {renderFunding,autoSearch} from "./funding.mjs?v=1";
 import {renderExamAdvice} from "./exams.mjs?v=1";
-import {mountAccount,renderInbox,inboxCount,account} from "./inbox.mjs?v=1";
+import {mountAccount,renderInbox,inboxCount,account,saveAccount} from "./inbox.mjs?v=1";
+import {openPlans,canShortlist,canWrite,markWritten,plan,isPaid,FREE_PROGRAMMES} from "./plans.mjs?v=1";
 import {tuitionOf,tuitionText,overBudget,checkTuition} from "./tuition.mjs?v=1";
 loadCustomProgrammes();
 import {curriculum,sampleLetter,interviewQuestions,notesOnlyEssays,prepareInterviewDraft,composeInterviewDraft,sopFollowUpPrompt,readSopFollowUp,sopDraftPrompts,composeAssistedSop} from "./letter.mjs?v=interview2";
@@ -173,7 +174,46 @@ function renderSwitchNote() {
     "), so standard programmes are marked “Eligibility risk”. Look for conversion master’s"+(bridges(pr.track,pr.background)?" or bridge programmes such as "+bridges(pr.track,pr.background):"")+
     " — Claude’s search on the Matches page asks for them — or take accredited courses first.";
 }
+const blockOpen = new Set();
+function optText(name) { return [...profileForm.elements[name].options].find(o=>o.value===state.profile[name])?.textContent ?? ""; }
+function blockSummary(i) {
+  const p=state.profile, short=s=>String(s||"").replace(/ \(.*$/,"");
+  if (i===0) return [p.interest?.trim()||tracks[p.track]||"Still exploring", p.countryAny?"Anywhere":(p.countries||[]).length?(regions.europe.codes.every(c=>p.countries.includes(c))?"Europe"+(p.countries.length>regions.europe.codes.length?" +"+(p.countries.length-regions.europe.codes.length):""):p.countries.length>4?p.countries.length+" countries":p.countries.map(c=>countries[c]).join(", ")):"All destinations", p.year].join(" · ");
+  if (i===1) return [p.degreeTitle||short(optText("background"))||"Field not set", p.gpa?"GPA "+p.gpa+"/"+p.gpaScale:(p.grades?short(optText("grades")):"no GPA yet"), short(optText("workYears"))].join(" · ");
+  if (i===2) return ["GRE/GMAT: "+optText("test")+(p.greScore?" ("+p.greScore+")":""), "English: "+optText("english")+(p.ieltsScore?" ("+p.ieltsScore+")":"")].join(" · ");
+  if (i===3) return [p.rankMax==="any"?"Any level":"Top "+p.rankMax, short(optText("budget")), short(optText("funding")), optText("residence")].join(" · ");
+  return p.goal?.trim() ? p.goal.trim().slice(0,90)+(p.goal.length>90?"…":"") : "Not written yet";
+}
+function renderBlocks() {
+  [...profileForm.querySelectorAll(".profile-block")].forEach((sec,i)=>{
+    const h=sec.querySelector("h2");
+    if (!h.querySelector(".block-toggle")) {
+      const b=document.createElement("button"); b.type="button"; b.className="block-toggle"; b.dataset.block=i;
+      while (h.firstChild) b.append(h.firstChild);
+      h.append(b);
+      const s=document.createElement("p"); s.className="block-summary"; h.after(s);
+    }
+    const open = !state.profileComplete || blockOpen.has(i);
+    sec.classList.toggle("collapsed",!open);
+    h.querySelector(".block-toggle").setAttribute("aria-expanded",String(open));
+    sec.querySelector(".block-summary").textContent = blockSummary(i);
+  });
+  $("profile-expand").hidden=!state.profileComplete;
+  $("example").hidden=state.profileComplete;
+  const all=[...profileForm.querySelectorAll(".profile-block")].every(s=>!s.classList.contains("collapsed"));
+  $("profile-expand").textContent=all?"Collapse all":"Expand all";
+}
+profileForm.addEventListener("click",e=>{
+  const b=e.target.closest(".block-toggle"); if (!b) return;
+  const i=Number(b.dataset.block); blockOpen.has(i)?blockOpen.delete(i):blockOpen.add(i); renderBlocks();
+});
+$("profile-expand").addEventListener("click",()=>{
+  const n=profileForm.querySelectorAll(".profile-block").length;
+  if (blockOpen.size===n) blockOpen.clear(); else for (let i=0;i<n;i++) blockOpen.add(i);
+  renderBlocks();
+});
 function renderProfile(focus = false) {
+  renderBlocks();
   renderCountryPicker(); renderSwitchNote();
   const [list,src]=examSource(); renderExamAdvice($("exam-advice"),list,state.profile,src);
   if (focus) $("pb-study").focus();
@@ -201,8 +241,9 @@ function toggleMatchRequest() { matchForm.hidden=true; }
 
 function syncInboxCount() { const n=inboxCount(state.shortlist); $("inbox-count").textContent=n?n+" new":""; }
 function syncPhase() {
-  syncInboxCount();
+  syncInboxCount(); syncPlanUI();
   const apply = state.phase==="apply" && state.shortlist.length>0;
+  document.querySelector(".stages .collapse-step").hidden = apply || !state.shortlist.length;
   document.querySelectorAll(".stages .choose-step").forEach(li=>{li.hidden=apply;});
   document.querySelector(".stages .shortlist-step").hidden=!apply;
   $("nav-shortlist-count").textContent=state.shortlist.length;
@@ -268,15 +309,17 @@ function overview(p, reason) {
   const ch = chance(p,state.profile,{greClass:greClass(p),ieltsGap:rd.gaps.some(g=>/^IELTS/.test(g.t)),field:fieldFit(p.track,state.profile.background)});
   const t = tuitionOf(p.id), over = overBudget(p.id,state.profile);
   const level = '<div class="level"><span class="badge">'+safe(rankLabel(p))+'</span>'+
-    (ch?'<span class="chance chance-'+ch.k+'">'+safe(ch.label)+'</span>':'<span class="chance chance-none">Add your GPA to see chances</span>')+'</div>'+
-    (ch?'<p class="chance-note">Estimated chance of admission: a rough range from typical admit rates at this level and your GPA, tests, background and experience — not official data.'+(ch.lifts.length?' Would raise it: '+safe(ch.lifts.join(", "))+'.':'')+'</p>':'');
-  const fee = '<dt>Tuition</dt><dd>'+(t?safe(tuitionText(p.id))+(over?' <strong class="over">Over your budget</strong>':over===false?' <span class="fits">Within budget</span>':'')+
+    (ch?'<span class="chance chance-'+ch.k+'" title="Rough estimate, not official data">'+safe(ch.label)+'</span>':'<span class="chance chance-none">Add your GPA to see chances</span>')+'</div>';
+  const chanceNote = ch?'<p class="chance-note">Chance is a rough range from typical admit rates at this level and your GPA, tests, background and experience — not official data.'+(ch.lifts.length?' Would raise it: '+safe(ch.lifts.join(", "))+'.':'')+'</p>':'';
+  const fee = '<p class="fee-line"><strong>Tuition:</strong> '+(t?safe(tuitionText(p.id))+(over?' <strong class="over">Over your budget</strong>':over===false?' <span class="fits">Within budget</span>':'')+
       (t.source?' · <a href="'+safe(t.source)+'" target="_blank" rel="noopener noreferrer">source</a>':''):
-      'Not checked yet'+(coachSample?' <button type="button" class="text-link" data-tuition="'+p.id+'">Check with Claude</button>':''))+'</dd>';
-  return '<article class="card" data-selected="'+selected+'"><div class="meta">'+safe(countries[p.country]+" · "+p.city+" · "+p.cycle)+'</div><h2>'+safe(p.degree)+'</h2><p class="school">'+safe(p.school)+'</p>'+level+'<p class="match">'+safe(reason)+'</p>'+readyBox(p,!!next)+'<dl>'+fee+
-    '<dt>Academic entry</dt><dd>'+academic+'</dd><dt>GRE / GMAT</dt><dd>'+gre+'</dd><dt>English</dt><dd>'+english+'</dd><dt>Documents</dt><dd>'+documents+'</dd><dt>Application date</dt><dd>'+
-    (next?safe(dateLabel(next.date)+(next.official?" · published round":" · your target")):"Confirm a round for your intake")+
-    '</dd></dl><div class="card-foot"><a href="'+p.source+'" target="_blank" rel="noopener noreferrer">Official admissions source</a><div class="actions"><button type="button" class="'+(selected?"secondary":"primary")+'" data-toggle="'+p.id+'" aria-pressed="'+selected+'">'+(selected?"Remove from shortlist":"Add to shortlist")+'</button></div></div></article>';
+      'not checked yet'+(coachSample?' <button type="button" class="text-link" data-tuition="'+p.id+'">Check with Claude</button>':''))+'</p>';
+  const date = next?safe(dateLabel(next.date)+(next.official?" · published round":" · your target")):"Confirm a round for your intake";
+  return '<article class="card" data-selected="'+selected+'"><div class="meta">'+safe(countries[p.country]+" · "+p.city+" · "+p.cycle)+'</div><h2>'+safe(p.degree)+'</h2><p class="school">'+safe(p.school)+'</p>'+level+'<p class="match">'+safe(reason)+'</p>'+readyBox(p,!!next)+fee+
+    '<p class="fee-line"><strong>Apply by:</strong> '+date+'</p>'+
+    '<details class="card-more"><summary>Requirements and how the chance is estimated</summary>'+chanceNote+'<dl>'+
+    '<dt>Academic entry</dt><dd>'+academic+'</dd><dt>GRE / GMAT</dt><dd>'+gre+'</dd><dt>English</dt><dd>'+english+'</dd><dt>Documents</dt><dd>'+documents+'</dd></dl></details>'+
+    '<div class="card-foot"><a href="'+p.source+'" target="_blank" rel="noopener noreferrer">Official admissions source</a><div class="actions"><button type="button" class="'+(selected?"secondary":"primary")+'" data-toggle="'+p.id+'" aria-pressed="'+selected+'">'+(selected?"Remove from shortlist":"Add to shortlist")+'</button></div></div></article>';
 }
 
 function readyBox(p, hasDate) {
@@ -298,6 +341,7 @@ function renderCatalogue() {
 
 function renderFundingPanel() {
   renderFunding($("funding"),{profile:state.profile,sample:coachSample,year:state.profile.year||"2027",onAdded:p=>{
+    if (!state.shortlist.includes(p.id) && !canShortlist(state.shortlist.length)) { showPlans("Saved to the catalogue. The Free plan covers "+FREE_PROGRAMMES+" programmes on your shortlist — upgrade to add more."); renderMatch(); return; }
     if (!state.shortlist.includes(p.id)) state.shortlist=[...state.shortlist,p.id];
     $("count-nav").textContent=programmes.length; persist(); renderMatch(); syncPhase(); }});
   autoSearch($("funding"));
@@ -320,7 +364,8 @@ function renderMatch() {
     (overList.length?'<p class="hint">'+overList.length+' over your budget '+(state.showOverBudget?'shown':'hidden')+'. <button type="button" class="text-link" id="toggle-over">'+(state.showOverBudget?'Hide them':'Show them')+'</button></p>':'')+
     (state.matchState && total<6?'<p class="hint">Only '+total+' in the catalogue for these choices. Widen the level or countries, or <button type="button" class="text-link" id="go-lookup">search 10,000+ universities</button>.</p>':'');
   $("match-info").hidden = state.matchState === "";
-  $("match-count").textContent = total ? visible.length+" of "+total+" matches"+(state.matchTags.length?" · "+state.matchTags.join(" · "):"") :
+  const tags = state.matchTags.map(t=>t.split(", ").length>4?(regions.europe.codes.every(c=>(state.profile.countries||[]).includes(c))?"Europe":t.split(", ").length+" countries"):t);
+  $("match-count").textContent = total ? visible.length+" of "+total+" matches"+(tags.length?" · "+tags.join(" · "):"") :
     state.matchState ? "0 matches" : "";
   const toggle = $("expand-matches");
   toggle.hidden = total<=initialMatchCount;
@@ -481,9 +526,9 @@ function renderPlan() {
         (item.detail?'<span class="description">'+safe(item.detail)+'</span>':'')+
         (item.source?'<a class="task-source" href="'+safe(item.source)+'" target="_blank" rel="noopener noreferrer">Official source</a>':'')+
         '</div><span class="type">'+safe(item.type)+'</span></li>';
-    }).join("")+'</ul><div class="actions"><button class="secondary" type="button" id="ai-strategy">Prioritise tasks with AI</button>'+
+    }).join("")+'</ul><div class="actions">'+
     '<button class="secondary" type="button" id="export-cal">Export shortlist (.ics)</button>'+
-    '<button class="primary" type="button" id="plan-drafts">Open drafts</button></div>'+
+    '<button class="primary" type="button" id="plan-drafts">Write my statement →</button></div>'+
     '<p id="ai-plan-status" role="status" class="hint"></p><ol id="ai-plan-output" class="plan-priority" hidden></ol></div>'+renderBudget(previousBudget);
 }
 
@@ -500,7 +545,7 @@ function renderDrafts() {
   }
   body.innerHTML = '<form id="draft-form" class="surface"><div class="row"><label>Programme<select name="program">'+state.shortlist.map(id=>
     '<option value="'+id+'"'+(id===state.lastDraftProgramme?" selected":"")+'>'+safe(index.get(id).school+" · "+index.get(id).degree)+'</option>').join("")+
-    '</select></label><label>Document type<select name="kind"><option value="sop">Statement of purpose</option><option value="motivation">Motivation letter</option><option value="admissions">Email to admissions</option><option value="reference">Recommendation request email</option></select></label></div>'+
+    '</select></label><label>Document type<select name="kind"><option value="sop">Statement of purpose</option><option value="motivation">Motivation letter</option><option value="reference">Recommendation request email</option></select></label></div>'+
     '<section id="letter-fields" aria-labelledby="interview-title"><div class="interview-heading"><h2 id="interview-title">Your writing interview</h2>'+
     '<button class="text-link" type="button" id="sample-letter">Try a fictional example</button></div>'+
     '<p id="essay-policy" class="hint" hidden></p><div id="coach-body" hidden></div><div id="interview-body"></div></section>'+
@@ -591,6 +636,11 @@ function syncDraftForm(focusInterview=false) {
   const useCoach = essay && Boolean(coachSample);
   $("coach-body").hidden=!useCoach;
   $("interview-body").hidden=useCoach;
+  if (useCoach && !canWrite(programme.id)) {
+    $("coach-body").innerHTML='<div class="locked"><h3>Your free statement is used</h3><p>The Free plan includes one statement or motivation letter with Claude. With Plus you get one for every programme on your list, with unlimited revisions.</p><button type="button" class="primary" data-plans>See plans</button></div>';
+    $("sample-letter").hidden=true; $("draft-submit").hidden=true;
+    return;
+  }
   if (useCoach) {
     $("sample-letter").hidden=true;
     $("draft-submit").hidden=true;
@@ -601,7 +651,7 @@ function syncDraftForm(focusInterview=false) {
     mountCoach($("coach-body"),coachSample,{programme,profile:state.profile,kind,notesOnly:Boolean(policy),
       topics:(curriculum[programme.id]?.topics??[]).map(t=>t.title),
       labels:{track:tracks[state.profile.track]??"",background:opt("background"),test:opt("test"),english:opt("english")},
-      setDraft:(text,mode)=>{setDraft(text,mode);}});
+      setDraft:(text,mode)=>{setDraft(text,mode);}, onDraft:()=>markWritten(programme.id)});
     $("interview-body").replaceChildren();
     return;
   }
@@ -730,7 +780,7 @@ let saveTimer=null;
 profileForm.addEventListener("input",event=>{
   if (event.target.id==="country-search") return;
   clearTimeout(saveTimer);
-  saveTimer=setTimeout(()=>{ saveProfile(profileValues()); persist(); renderCountryPicker(); renderSwitchNote(); { const [l,s]=examSource(); renderExamAdvice($("exam-advice"),l,state.profile,s); }
+  saveTimer=setTimeout(()=>{ saveProfile(profileValues()); persist(); renderCountryPicker(); renderSwitchNote(); renderBlocks(); { const [l,s]=examSource(); renderExamAdvice($("exam-advice"),l,state.profile,s); }
     $("profile-storage-note").textContent="Saved in this browser · "+new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); },250);
 });
 profileForm.addEventListener("submit",event=>{
@@ -741,6 +791,7 @@ profileForm.addEventListener("submit",event=>{
   persist();
   show("match");
 });
+$("nav-collapse").addEventListener("click",()=>{ state.phase="apply"; syncPhase(); persist(); $("nav-shortlist").focus(); });
 $("nav-shortlist").addEventListener("click",()=>{ state.phase="choose"; show("catalogue"); $("selected-only").checked=true; renderCatalogue(); });
 
 $("example").addEventListener("click",()=>{
@@ -768,14 +819,17 @@ document.addEventListener("click",async event=>{
   const id = button.dataset.toggle;
   if (id && index.has(id)) {
     const added = !state.shortlist.includes(id);
+    if (added && !canShortlist(state.shortlist.length)) { showPlans("The Free plan covers "+FREE_PROGRAMMES+" programmes with a full plan. Most applicants apply to 4–6 — upgrade to add more."); return; }
     state.shortlist = added?[...state.shortlist,id]:state.shortlist.filter(value=>value!==id);
     if (added) state.planProgramme=id;
+    syncPlanUI();
     if (state.active==="match") renderMatch(); else renderCatalogue();
     persist();
     $(state.active).querySelector('[data-toggle="'+id+'"]')?.focus({preventScroll:true});
   }
+  if ("plans" in button.dataset) { showPlans(""); return; }
   if ("editLevel" in button.dataset) {
-    show("profile"); $("pb-level").scrollIntoView({block:"start"}); return;
+    show("profile"); blockOpen.add(3); renderBlocks(); $("pb-level").scrollIntoView({block:"start"}); return;
   }
   if (button.id==="toggle-over") { state.showOverBudget=!state.showOverBudget; renderMatch(); return; }
   if (button.id==="go-lookup") { show("catalogue"); const d=document.querySelector("#lookup details"); if (d) { d.open=true; d.scrollIntoView({block:"start"}); document.getElementById("lk-uni")?.focus(); } return; }
@@ -1073,27 +1127,44 @@ $("draft-body").addEventListener("submit",async event=>{
 
 $("count-nav").textContent=programmes.length;
 mountLookup($("lookup"),{year:state.profile.year||"2027",onAdded:p=>{
+  if (!state.shortlist.includes(p.id) && !canShortlist(state.shortlist.length)) { showPlans("Saved to the catalogue. The Free plan covers "+FREE_PROGRAMMES+" programmes on your shortlist — upgrade to add more."); $("count-nav").textContent=programmes.length; renderCatalogue(); return; }
   if (!state.shortlist.includes(p.id)) state.shortlist=[...state.shortlist,p.id];
   $("count-nav").textContent=programmes.length;
   persist(); renderCatalogue();
 }});
+function showPlans(reason) {
+  openPlans({reason,account,saveAccount:(n,e)=>{ saveAccount(n,e); $("account").renderAccount?.(); syncAccountButton(); },
+    onUpgrade:()=>{ syncAccountButton(); $("account").renderAccount?.(); syncPlanUI(); if (state.active) show(state.active,false); }});
+}
+function syncPlanUI() {
+  const el=$("plan-usage"); if (!el) return;
+  el.innerHTML = isPaid() ? '<strong>Plus</strong> · unlimited' :
+    '<strong>Free plan</strong> · '+Math.min(state.shortlist.length,FREE_PROGRAMMES)+' of '+FREE_PROGRAMMES+' programmes <button type="button" class="text-link" data-plans>Upgrade</button>';
+  const ap=document.getElementById("acc-plan");
+  if (ap) ap.innerHTML='Plan: <strong>'+(isPaid()?"Plus":"Free")+'</strong> <button type="button" class="text-link" id="acc-plans">'+(isPaid()?"See plans":"Upgrade")+'</button>';
+}
 function syncAccountButton() {
   const acc=account();
   const initials=(acc.name||acc.email||"").split(/[\s@.]+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join("");
   $("account-label").textContent=acc.email?(acc.name||acc.email):"Sign in";
+  $("account-btn").title=acc.email?(acc.name||acc.email)+" · "+(isPaid()?"Plus":"Free"):"Sign in";
+  $("plan-badge").textContent=isPaid()?"Plus":"";
+  $("plan-badge").hidden=!isPaid();
+  syncPlanUI();
   $("account-btn").classList.toggle("signed",Boolean(acc.email));
   if (acc.email && initials) $("account-avatar").textContent=initials;
   else $("account-avatar").innerHTML='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
 }
 function toggleAccount(open) {
   $("account-pop").hidden=!open; $("account-btn").setAttribute("aria-expanded",String(open));
+  if (open) syncPlanUI();
   if (open) ($("account-pop").querySelector("input,button")||$("account-pop")).focus();
 }
 $("account-btn").addEventListener("click",()=>toggleAccount($("account-pop").hidden));
 document.addEventListener("click",e=>{ if (!$("account-pop").hidden && !e.target.closest("#account-menu")) toggleAccount(false);
   if (e.target.closest("[data-close-account]")) toggleAccount(false); });
 document.addEventListener("keydown",e=>{ if (e.key==="Escape" && !$("account-pop").hidden) { toggleAccount(false); $("account-btn").focus(); } });
-mountAccount($("account"),()=>{ syncAccountButton(); if (state.active==="inbox") show("inbox",false); });
+mountAccount($("account"),what=>{ if (what==="plans") { toggleAccount(false); showPlans(""); return; } syncAccountButton(); if (state.active==="inbox") show("inbox",false); });
 syncAccountButton();
 artifactDownloads();
 getDictation().then(d=>{ if (d && coachSample && state.active==="drafts") renderDrafts(); });

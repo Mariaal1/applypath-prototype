@@ -76,7 +76,7 @@ export function rankLabel(p) {
   const r = rankOf(p), parts = [];
   if (r.qs) parts.push("QS 2027 #" + r.qs);
   if (r.ft) parts.push("FT MiF 2026 #" + r.ft);
-  return parts.length ? parts.join(" · ") : "Not in QS 2027 top 100 or FT MiF 2026";
+  return parts.length ? parts.join(" · ") : ["finance", "quant", "econ"].includes(p.track) ? "Not in QS top 100 or FT MiF" : "Not in QS 2027 top 100";
 }
 
 // Normalised GPA (0–1) from the number and its scale, or from the "grades" answer.

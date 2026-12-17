@@ -2,7 +2,7 @@
 // Programmes found this way are stored in this browser and join the catalogue like any other record.
 import {programmes, countries, tracks} from "./catalogue.mjs?v=global";
 import {index} from "./logic.mjs?v=hw3";
-import {getSample} from "./coach.mjs?v=4";
+import {getSample} from "./coach.mjs?v=5";
 
 const KEY = "applypath.custom.v1";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));

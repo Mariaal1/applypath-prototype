@@ -171,7 +171,9 @@ export function mountCoach(root, sample, opts) {
       : "";
     root.innerHTML =
       (opts.notesOnly ? '<p class="hint">This programme asks applicants to write the essay themselves, so Claude will help you collect and organise your notes rather than write the essay.</p>' : "") +
-      start + '<div class="interview-thread coach-thread" aria-live="polite">' + thread + current + '</div>' + enoughNote + write + reasoning + more + revise +
+      start + (s.draft && thread && !s.question
+        ? '<details class="coach-history"><summary>Your interview · ' + answered + ' answer' + (answered === 1 ? '' : 's') + ' (open to read or edit)</summary><div class="interview-thread coach-thread">' + thread + '</div></details>'
+        : '<div class="interview-thread coach-thread" aria-live="polite">' + thread + current + '</div>') + enoughNote + write + reasoning + more + revise +
       '<p id="coach-status" class="hint" role="status"></p>';
     const t = root.querySelector(".coach-thread"); if (t) t.scrollTop = t.scrollHeight;
   };
@@ -198,7 +200,10 @@ export function mountCoach(root, sample, opts) {
         modelTier: "complex", cache: false,
         onText: ({text}) => { if (text && text !== "Thinking...") out(text, label); }
       });
-      s.draft = res.text.trim(); s.reasoning = null; s.newSince = 0; persist();
+      s.draft = res.text.trim(); s.reasoning = null; s.newSince = 0;
+      if (!change) { s.question = null; s.mode = null; }
+      persist();
+      opts.onDraft?.();
       out(s.draft, label);
       status("Explaining what went in and what was left out…");
       try {
@@ -214,6 +219,7 @@ export function mountCoach(root, sample, opts) {
           missing: (r.missing || []).slice(0, 3).map(x => String(x).slice(0, 200))}; persist(); }
       } catch {}
       render(); busy = false;
+      document.getElementById("draft-output")?.scrollIntoView({behavior: "smooth", block: "start"});
       status(opts.notesOnly ? "Notes ready. Write the essay in your own words from them." :
         "Draft ready. Fill in any [placeholders], check every fact, and follow the programme's own prompt and AI policy.");
     } catch (e) { render(); busy = false; status(message(e)); }

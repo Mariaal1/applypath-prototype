@@ -15,6 +15,7 @@ export const providers = {
 };
 
 export const account = () => read(ACC);
+export function saveAccount(name, email) { const a = read(ACC); write(ACC, {...a, name: name || a.name || "", email, provider: a.provider || guessProvider(email), editing: false}); }
 export function guessProvider(email) {
   const d = String(email).split("@")[1] || "";
   if (/gmail|googlemail/i.test(d)) return "gmail";
@@ -31,14 +32,16 @@ export function mountAccount(root, onChange) {
       (a.email && !a.editing
         ? '<div class="account-card"><div><strong>' + esc(a.name || "Your account") + '</strong><br>' + esc(a.email) + ' · letters open in ' + esc(providers[a.provider]?.name || "your mail app") + '</div>' +
           '<div class="actions"><button type="button" class="text-link" id="acc-edit">Change</button><button type="button" class="text-link" id="acc-off">Disconnect</button></div></div>' +
+          '<p class="acc-plan" id="acc-plan"></p>' +
           '<div class="acc-links"><button type="button" class="secondary" data-stage="profile" data-close-account>My profile and preferences</button><button type="button" class="secondary" data-stage="inbox" data-close-account>Letters to universities</button></div>'
-        : '<div class="row"><label>Full name <small>as in your passport</small><input id="acc-name" type="text" maxlength="80" autocomplete="name" value="' + esc(a.name || "") + '"></label>' +
+        : '<p class="acc-plan" id="acc-plan"></p><div class="row"><label>Full name <small>as in your passport</small><input id="acc-name" type="text" maxlength="80" autocomplete="name" value="' + esc(a.name || "") + '"></label>' +
           '<label>Email<input id="acc-email" type="email" maxlength="120" autocomplete="email" value="' + esc(a.email || "") + '" placeholder="you@gmail.com"></label>' +
           '<label>Mail service<select id="acc-provider">' + Object.entries(providers).map(([k, v]) => '<option value="' + k + '"' + (a.provider === k ? " selected" : "") + '>' + (k === "app" ? "Other (mail app on this device)" : v.name) + '</option>').join("") + '</select></label></div>' +
           '<div class="actions"><button type="button" class="secondary" id="acc-save">Connect email</button></div><p class="hint" id="acc-status" role="status"></p>');
   };
   root.onclick = e => {
     const b = e.target.closest("button"); if (!b) return;
+    if (b.id === "acc-plans") { onChange?.("plans"); return; }
     const a = account();
     if (b.id === "acc-edit") { write(ACC, {...a, editing: true}); render(); }
     if (b.id === "acc-off") { write(ACC, {}); render(); onChange?.(); }
@@ -53,6 +56,7 @@ export function mountAccount(root, onChange) {
     if (e.target.id === "acc-email") root.querySelector("#acc-provider").value = guessProvider(e.target.value);
   };
   render();
+  root.renderAccount = render;
 }
 
 const topics = {
